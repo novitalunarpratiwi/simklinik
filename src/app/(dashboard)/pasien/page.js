@@ -162,13 +162,24 @@ export default function DataPasienPage() {
 
   async function handleHapus(pasien) {
     const yakin = window.confirm(
-      `Hapus data pasien "${pasien.nama}" (${pasien.no_rm || '-'})? Tindakan ini tidak dapat dibatalkan.`
+      `Hapus data pasien "${pasien.nama}" (${pasien.no_rm || '-'}) beserta seluruh riwayat rekam medisnya? Tindakan ini tidak dapat dibatalkan.`
     );
     if (!yakin) return;
 
     setDeletingId(pasien.id);
     setErrorMsg('');
     setInfoMsg('');
+
+    const { error: errRekam } = await supabase
+      .from('medical_records')
+      .delete()
+      .eq('patient_id', pasien.id);
+
+    if (errRekam) {
+      setDeletingId(null);
+      setErrorMsg(`Gagal menghapus riwayat rekam medis pasien: ${errRekam.message}`);
+      return;
+    }
 
     const { error } = await supabase
       .from('patients')
@@ -178,9 +189,7 @@ export default function DataPasienPage() {
     setDeletingId(null);
 
     if (error) {
-      setErrorMsg(
-        `Gagal menghapus pasien: ${error.message}. Pastikan tidak ada data rekam medis yang masih terikat.`
-      );
+      setErrorMsg(`Gagal menghapus pasien: ${error.message}`);
       return;
     }
 
@@ -188,7 +197,7 @@ export default function DataPasienPage() {
       setDetailPatient(null);
     }
 
-    setInfoMsg(`Pasien "${pasien.nama}" berhasil dihapus.`);
+    setInfoMsg(`Pasien "${pasien.nama}" beserta riwayat rekam medisnya berhasil dihapus.`);
     setPatients((prev) => prev.filter((p) => p.id !== pasien.id));
   }
 

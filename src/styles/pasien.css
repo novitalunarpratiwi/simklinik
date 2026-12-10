@@ -932,3 +932,146 @@
     grid-column: span 1;
   }
 }
+/* =========================================================
+   PERBAIKAN MODAL EDIT REKAM MEDIS & TTV (pasien.css)
+   ========================================================= */
+
+.pasien-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px 16px;
+  overflow-y: auto;
+}
+
+.pasien-modal-card.pasien-modal-card-wide {
+  width: 100%;
+  max-width: 720px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  margin: auto 0;
+  background: #ffffff;
+  border-radius: 14px;
+  padding: 24px 28px;
+  box-shadow: 0 20px 45px rgba(15, 23, 42, 0.2);
+}
+
+.pasien-modal-card-wide .pasien-modal-title {
+  margin-top: 0;
+  margin-bottom: 18px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+/* Section TTV di dalam Modal Edit */
+.rm-edit-section {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.rm-edit-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.rm-edit-section-head h3 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+.rm-edit-section .ttv-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.rm-edit-section .ttv-td-group {
+  grid-column: span 1;
+}
+
+.rm-edit-section .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rm-edit-section .form-group label {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.rm-edit-section .form-group input[type='text'] {
+  width: 100%;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  color: #0f172a;
+  background: #ffffff;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.rm-edit-section .form-group input[type='text']:focus {
+  outline: none;
+  border-color: #2f5249;
+  box-shadow: 0 0 0 3px rgba(47, 82, 73, 0.12);
+}
+
+/* Pasangan input Sistolik / Diastolik */
+.rm-edit-section .td-pair-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rm-edit-section .td-pair-wrap input[type='text'] {
+  width: 64px;
+  text-align: center;
+  padding: 8px 6px;
+}
+
+.rm-edit-section .td-slash {
+  font-weight: 700;
+  color: #64748b;
+}
+
+.rm-edit-section .td-unit {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.rm-edit-section .field-meta {
+  font-size: 0.78rem;
+  color: #64748b;
+}
+
+/* Responsif di layar kecil */
+@media (max-width: 768px) {
+  .pasien-modal-card.pasien-modal-card-wide {
+    padding: 18px 16px;
+    max-height: calc(100vh - 32px);
+  }
+
+  .rm-edit-section .ttv-grid {
+    grid-template-columns: 1fr;
+  }
+}

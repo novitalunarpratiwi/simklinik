@@ -42,18 +42,6 @@ function parseAngkaPositif(val, min = 0.0001, max = 999999999) {
   return num;
 }
 
-function hitungImt(tbCm, bbKg) {
-  const tb = parseAngkaPositif(tbCm, 20, 300);
-  const bb = parseAngkaPositif(bbKg, 1, 500);
-  if (!tb || !bb) return '-';
-
-  const tinggiMeter = tb / 100;
-  const imt = bb / (tinggiMeter * tinggiMeter);
-  if (!Number.isFinite(imt) || imt <= 0) return '-';
-
-  return imt.toFixed(1);
-}
-
 function formatTekananDarah(sistolik, diastolik) {
   const sisStr = String(sistolik ?? '').trim();
   const diaStr = String(diastolik ?? '').trim();
@@ -133,7 +121,7 @@ function PemeriksaanBaruForm() {
   const [patientId, setPatientId] = useState(
     () => searchParams.get('patientId') || ''
   );
-  const [cariPasien, setCariPasien] = useState(null); // null = pakai label pasien terpilih
+  const [cariPasien, setCariPasien] = useState(null);
   const [bukaDropdownPasien, setBukaDropdownPasien] = useState(false);
 
   const [tglPeriksa, setTglPeriksa] = useState(() =>
@@ -143,25 +131,11 @@ function PemeriksaanBaruForm() {
   const [diagnosa, setDiagnosa] = useState('');
   const [catatanDokter, setCatatanDokter] = useState('');
 
-  // Tanda-Tanda Vital & Antropometri (opsional, tidak dipaksa menjadi 0)
+  // Tanda-Tanda Vital & Antropometri (Tekanan Darah, TB, BB)
   const [tensiSistolik, setTensiSistolik] = useState('');
   const [tensiDiastolik, setTensiDiastolik] = useState('');
-  const [nadi, setNadi] = useState('');
-  const [suhuTubuh, setSuhuTubuh] = useState('');
-  const [frekuensiNapas, setFrekuensiNapas] = useState('');
   const [tinggiBadan, setTinggiBadan] = useState('');
   const [beratBadan, setBeratBadan] = useState('');
-  const [spo2, setSpo2] = useState('');
-
-  // Pemeriksaan Fisik (opsional)
-  const [keadaanUmum, setKeadaanUmum] = useState('');
-  const [kesadaran, setKesadaran] = useState('');
-  const [pemeriksaanKepala, setPemeriksaanKepala] = useState('');
-  const [pemeriksaanMataTht, setPemeriksaanMataTht] = useState('');
-  const [pemeriksaanJantung, setPemeriksaanJantung] = useState('');
-  const [pemeriksaanParu, setPemeriksaanParu] = useState('');
-  const [pemeriksaanAbdomen, setPemeriksaanAbdomen] = useState('');
-  const [pemeriksaanEkstremitas, setPemeriksaanEkstremitas] = useState('');
 
   const [manualTreatments, setManualTreatments] = useState([]);
   const [manualMedicines, setManualMedicines] = useState([]);
@@ -230,11 +204,6 @@ function PemeriksaanBaruForm() {
     });
   }, [patients, nilaiInput]);
 
-  const imtOtomatis = useMemo(
-    () => hitungImt(tinggiBadan, beratBadan),
-    [tinggiBadan, beratBadan]
-  );
-
   const tekananDarahTampil = useMemo(
     () => formatTekananDarah(tensiSistolik, tensiDiastolik),
     [tensiSistolik, tensiDiastolik]
@@ -291,7 +260,10 @@ function PemeriksaanBaruForm() {
   }
 
   function tambahObat() {
-    setManualMedicines((prev) => [...prev, { nama: '', jumlah: 1, harga: 0 }]);
+    setManualMedicines((prev) => [
+      ...prev,
+      { nama: '', jumlah: 1, harga: 0, subtotal: 0 },
+    ]);
   }
 
   function ubahObat(index, field, value) {
@@ -308,6 +280,11 @@ function PemeriksaanBaruForm() {
           const bersih = bersihkanInputAngka(value, { maxLength: 12 });
           if (bersih === null) return item;
           return { ...item, harga: bersih === '' ? '' : Math.max(0, Number(bersih) || 0) };
+        }
+        if (field === 'subtotal') {
+          const bersih = bersihkanInputAngka(value, { maxLength: 12 });
+          if (bersih === null) return item;
+          return { ...item, subtotal: bersih === '' ? '' : Math.max(0, Number(bersih) || 0) };
         }
         return item;
       })
@@ -327,10 +304,11 @@ function PemeriksaanBaruForm() {
     [manualTreatments]
   );
 
+  // Subtotal Obat menjumlahkan kolom subtotal manual tiap baris obat secara otomatis
   const totalObat = useMemo(
     () =>
       manualMedicines.reduce(
-        (sum, item) => sum + Number(item.harga || 0) * Number(item.jumlah || 1),
+        (sum, item) => sum + Number(item.subtotal || 0),
         0
       ),
     [manualMedicines]
@@ -354,48 +332,13 @@ function PemeriksaanBaruForm() {
 
     const sisVal = parseAngkaPositif(tensiSistolik, 1, 400);
     const diaVal = parseAngkaPositif(tensiDiastolik, 1, 300);
-    const nadiVal = parseAngkaPositif(nadi, 1, 400);
-    const suhuVal = parseAngkaPositif(suhuTubuh, 1, 60);
-    const rrVal = parseAngkaPositif(frekuensiNapas, 1, 200);
     const tbVal = parseAngkaPositif(tinggiBadan, 1, 300);
     const bbVal = parseAngkaPositif(beratBadan, 1, 500);
-    const spo2Val = parseAngkaPositif(spo2, 1, 100);
-    const imtVal = imtOtomatis !== '-' ? Number(imtOtomatis) : null;
 
     const ringkasanTtv = [
       sisVal || diaVal ? `TD: ${tekananDarahTampil}` : null,
-      nadiVal ? `Nadi: ${nadiVal} x/menit` : null,
-      suhuVal ? `Suhu: ${suhuVal} °C` : null,
-      rrVal ? `RR: ${rrVal} x/menit` : null,
       tbVal ? `TB: ${tbVal} cm` : null,
       bbVal ? `BB: ${bbVal} kg` : null,
-      imtVal ? `IMT: ${imtVal} kg/m²` : null,
-      spo2Val ? `SpO₂: ${spo2Val}%` : null,
-    ]
-      .filter(Boolean)
-      .join(', ');
-
-    const ringkasanFisik = [
-      normalisasiTeksOpsional(keadaanUmum) ? `KU: ${normalisasiTeksOpsional(keadaanUmum)}` : null,
-      normalisasiTeksOpsional(kesadaran) ? `Kesadaran: ${normalisasiTeksOpsional(kesadaran)}` : null,
-      normalisasiTeksOpsional(pemeriksaanKepala)
-        ? `Kepala: ${normalisasiTeksOpsional(pemeriksaanKepala)}`
-        : null,
-      normalisasiTeksOpsional(pemeriksaanMataTht)
-        ? `Mata & THT: ${normalisasiTeksOpsional(pemeriksaanMataTht)}`
-        : null,
-      normalisasiTeksOpsional(pemeriksaanJantung)
-        ? `Jantung: ${normalisasiTeksOpsional(pemeriksaanJantung)}`
-        : null,
-      normalisasiTeksOpsional(pemeriksaanParu)
-        ? `Paru: ${normalisasiTeksOpsional(pemeriksaanParu)}`
-        : null,
-      normalisasiTeksOpsional(pemeriksaanAbdomen)
-        ? `Abdomen: ${normalisasiTeksOpsional(pemeriksaanAbdomen)}`
-        : null,
-      normalisasiTeksOpsional(pemeriksaanEkstremitas)
-        ? `Ekstremitas: ${normalisasiTeksOpsional(pemeriksaanEkstremitas)}`
-        : null,
     ]
       .filter(Boolean)
       .join(', ');
@@ -417,7 +360,9 @@ function PemeriksaanBaruForm() {
           validMedicines
             .map(
               (m) =>
-                `${m.nama.trim()} (${Number(m.jumlah || 1)}x @ ${formatRupiah(Number(m.harga || 0))})`
+                `${m.nama.trim()} (${Number(m.jumlah || 1)}x @ ${formatRupiah(
+                  Number(m.harga || 0)
+                )} = ${formatRupiah(Number(m.subtotal || 0))})`
             )
             .join(', ')
         : '';
@@ -427,7 +372,6 @@ function PemeriksaanBaruForm() {
         ? `Catatan: ${normalisasiTeksOpsional(catatanDokter)}`
         : '',
       ringkasanTtv ? `TTV & Antropometri: ${ringkasanTtv}` : '',
-      ringkasanFisik ? `Pemeriksaan Fisik: ${ringkasanFisik}` : '',
       ringkasanTindakan,
       ringkasanObat,
     ]
@@ -449,21 +393,8 @@ function PemeriksaanBaruForm() {
       total_biaya: grandTotal,
       tekanan_darah_sistolik: sisVal,
       tekanan_darah_diastolik: diaVal,
-      nadi: nadiVal,
-      suhu_tubuh: suhuVal,
-      frekuensi_napas: rrVal,
       tinggi_badan: tbVal,
       berat_badan: bbVal,
-      imt: imtVal,
-      spo2: spo2Val,
-      keadaan_umum: normalisasiTeksOpsional(keadaanUmum),
-      kesadaran: normalisasiTeksOpsional(kesadaran),
-      pemeriksaan_kepala: normalisasiTeksOpsional(pemeriksaanKepala),
-      pemeriksaan_mata_tht: normalisasiTeksOpsional(pemeriksaanMataTht),
-      pemeriksaan_jantung: normalisasiTeksOpsional(pemeriksaanJantung),
-      pemeriksaan_paru: normalisasiTeksOpsional(pemeriksaanParu),
-      pemeriksaan_abdomen: normalisasiTeksOpsional(pemeriksaanAbdomen),
-      pemeriksaan_ekstremitas: normalisasiTeksOpsional(pemeriksaanEkstremitas),
       catatan_dokter: normalisasiTeksOpsional(catatanDokter),
     });
 
@@ -491,7 +422,7 @@ function PemeriksaanBaruForm() {
         <header className="form-card-header pemeriksaan-header">
           <h1 className="form-title">Pemeriksaan &amp; Rekam Medis Baru</h1>
           <p className="form-subtitle">
-            Catat anamnesa, tanda vital, pemeriksaan fisik, diagnosa, tindakan medis, dan resep obat pasien
+            Catat anamnesa, tanda vital, diagnosa, tindakan medis, dan resep obat pasien
           </p>
         </header>
 
@@ -644,9 +575,6 @@ function PemeriksaanBaruForm() {
             <div className="sub-section-head">
               <div>
                 <h3>Tanda-Tanda Vital dan Antropometri</h3>
-                <p className="section-hint">
-                  Opsional — kosongkan atau isi tanda strip (-) jika tidak diperiksa
-                </p>
               </div>
             </div>
 
@@ -687,55 +615,6 @@ function PemeriksaanBaruForm() {
               </div>
 
               <div className="form-group">
-                <label htmlFor="nadi">Nadi (kali/menit)</label>
-                <input
-                  id="nadi"
-                  type="text"
-                  inputMode="numeric"
-                  placeholder="Contoh: 80"
-                  value={nadi}
-                  onChange={(e) =>
-                    handleAngkaChange(setNadi, e.target.value, {
-                      maxLength: 3,
-                    })
-                  }
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="suhu_tubuh">Suhu Tubuh (°C)</label>
-                <input
-                  id="suhu_tubuh"
-                  type="text"
-                  inputMode="decimal"
-                  placeholder="Contoh: 36.5"
-                  value={suhuTubuh}
-                  onChange={(e) =>
-                    handleAngkaChange(setSuhuTubuh, e.target.value, {
-                      maxLength: 5,
-                      allowDecimal: true,
-                    })
-                  }
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="frekuensi_napas">Frekuensi Pernapasan (kali/menit)</label>
-                <input
-                  id="frekuensi_napas"
-                  type="text"
-                  inputMode="numeric"
-                  placeholder="Contoh: 20"
-                  value={frekuensiNapas}
-                  onChange={(e) =>
-                    handleAngkaChange(setFrekuensiNapas, e.target.value, {
-                      maxLength: 3,
-                    })
-                  }
-                />
-              </div>
-
-              <div className="form-group">
                 <label htmlFor="tinggi_badan">Tinggi Badan / TB (cm)</label>
                 <input
                   id="tinggi_badan"
@@ -768,34 +647,6 @@ function PemeriksaanBaruForm() {
                   }
                 />
               </div>
-
-              <div className="form-group">
-                <label htmlFor="spo2">Saturasi Oksigen / SpO₂ (%)</label>
-                <input
-                  id="spo2"
-                  type="text"
-                  inputMode="numeric"
-                  placeholder="Contoh: 98"
-                  value={spo2}
-                  onChange={(e) =>
-                    handleAngkaChange(setSpo2, e.target.value, {
-                      maxLength: 3,
-                    })
-                  }
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="imt_otomatis">Indeks Massa Tubuh / IMT (kg/m²)</label>
-                <input
-                  id="imt_otomatis"
-                  type="text"
-                  readOnly
-                  className="input-readonly"
-                  value={imtOtomatis === '-' ? '-' : `${imtOtomatis} kg/m²`}
-                  aria-label="Indeks Massa Tubuh otomatis"
-                />
-              </div>
             </div>
           </div>
 
@@ -813,109 +664,7 @@ function PemeriksaanBaruForm() {
             </div>
           </div>
 
-          {/* 5. Pemeriksaan Fisik */}
-          <div className="sub-section pemeriksaan-section">
-            <div className="sub-section-head">
-              <div>
-                <h3>Pemeriksaan Fisik</h3>
-                <p className="section-hint">
-                  Opsional — catat temuan pemeriksaan fisik sesuai kebutuhan
-                </p>
-              </div>
-            </div>
-
-            <div className="fisik-grid">
-              <div className="form-group">
-                <label htmlFor="keadaan_umum">Keadaan Umum</label>
-                <input
-                  id="keadaan_umum"
-                  type="text"
-                  placeholder="Contoh: Tampak sakit ringan / baik"
-                  value={keadaanUmum}
-                  onChange={(e) => setKeadaanUmum(e.target.value)}
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="kesadaran">Kesadaran</label>
-                <input
-                  id="kesadaran"
-                  type="text"
-                  placeholder="Contoh: Compos mentis (GCS 15)"
-                  value={kesadaran}
-                  onChange={(e) => setKesadaran(e.target.value)}
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="pemeriksaan_kepala">Pemeriksaan Kepala</label>
-                <input
-                  id="pemeriksaan_kepala"
-                  type="text"
-                  placeholder="Contoh: Normocephali, simetris"
-                  value={pemeriksaanKepala}
-                  onChange={(e) => setPemeriksaanKepala(e.target.value)}
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="pemeriksaan_mata_tht">Pemeriksaan Mata dan THT</label>
-                <input
-                  id="pemeriksaan_mata_tht"
-                  type="text"
-                  placeholder="Contoh: Konjungtiva tidak anemis, faring tenang"
-                  value={pemeriksaanMataTht}
-                  onChange={(e) => setPemeriksaanMataTht(e.target.value)}
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="pemeriksaan_jantung">Pemeriksaan Jantung</label>
-                <textarea
-                  id="pemeriksaan_jantung"
-                  rows={2}
-                  placeholder="Contoh: Bunyi jantung I-II reguler, murmur (-)"
-                  value={pemeriksaanJantung}
-                  onChange={(e) => setPemeriksaanJantung(e.target.value)}
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="pemeriksaan_paru">Pemeriksaan Paru</label>
-                <textarea
-                  id="pemeriksaan_paru"
-                  rows={2}
-                  placeholder="Contoh: Vesikuler +/+, ronki -/-, wheezing -/-"
-                  value={pemeriksaanParu}
-                  onChange={(e) => setPemeriksaanParu(e.target.value)}
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="pemeriksaan_abdomen">Pemeriksaan Abdomen</label>
-                <textarea
-                  id="pemeriksaan_abdomen"
-                  rows={2}
-                  placeholder="Contoh: Supel, nyeri tekan (-), bising usus normal"
-                  value={pemeriksaanAbdomen}
-                  onChange={(e) => setPemeriksaanAbdomen(e.target.value)}
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="pemeriksaan_ekstremitas">Pemeriksaan Ekstremitas</label>
-                <textarea
-                  id="pemeriksaan_ekstremitas"
-                  rows={2}
-                  placeholder="Contoh: Akral hangat, edema (-), CRT < 2 detik"
-                  value={pemeriksaanEkstremitas}
-                  onChange={(e) => setPemeriksaanEkstremitas(e.target.value)}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* 6. Catatan / Edukasi */}
+          {/* 5. Catatan / Edukasi */}
           <div className="sub-section pemeriksaan-section">
             <div className="form-group full-col">
               <label htmlFor="catatan_dokter">Catatan / Edukasi</label>
@@ -929,7 +678,7 @@ function PemeriksaanBaruForm() {
             </div>
           </div>
 
-          {/* 7. Tindakan Medis */}
+          {/* 6. Tindakan Medis */}
           <div className="sub-section pemeriksaan-section">
             <div className="sub-section-head">
               <h3>Tindakan Medis</h3>
@@ -1005,7 +754,7 @@ function PemeriksaanBaruForm() {
             )}
           </div>
 
-          {/* 8. Resep Obat */}
+          {/* 7. Resep Obat (Harga Satuan & Subtotal diisi manual, Subtotal Obat menjumlah otomatis) */}
           <div className="sub-section pemeriksaan-section">
             <div className="sub-section-head">
               <h3>Resep Obat</h3>
@@ -1023,65 +772,70 @@ function PemeriksaanBaruForm() {
               <p className="muted-note">Belum ada resep obat ditambahkan.</p>
             ) : (
               <div className="dynamic-list">
-                {manualMedicines.map((item, idx) => {
-                  const subtotalItem = Number(item.harga || 0) * Number(item.jumlah || 1);
-                  return (
-                    <div key={idx} className="manual-row item-card-row">
-                      <div className="item-col-nama">
-                        <span className="item-field-label">Nama Obat &amp; Aturan Pakai</span>
-                        <input
-                          type="text"
-                          placeholder="Nama obat & aturan pakai (mis. Paracetamol 500mg 3x1)"
-                          value={item.nama}
-                          onChange={(e) => ubahObat(idx, 'nama', e.target.value)}
-                        />
-                      </div>
-                      <div className="item-col-qty">
-                        <span className="item-field-label">Jumlah</span>
-                        <input
-                          type="number"
-                          min={1}
-                          placeholder="Qty"
-                          value={item.jumlah}
-                          onChange={(e) => ubahObat(idx, 'jumlah', e.target.value)}
-                          aria-label="Jumlah obat"
-                        />
-                      </div>
-                      <div className="item-col-harga">
-                        <span className="item-field-label">Harga Satuan</span>
-                        <input
-                          type="number"
-                          min={0}
-                          step={500}
-                          placeholder="Harga (Rp)"
-                          value={item.harga}
-                          onChange={(e) => ubahObat(idx, 'harga', e.target.value)}
-                          aria-label="Harga obat"
-                        />
-                      </div>
-                      <div className="item-col-subtotal">
-                        <span className="item-field-label">Subtotal</span>
-                        <span className="row-subtotal">{formatRupiah(subtotalItem)}</span>
-                      </div>
-                      <div className="item-col-aksi">
-                        <button
-                          type="button"
-                          className="btn-del-row"
-                          onClick={() => hapusObat(idx)}
-                          title="Hapus baris"
-                          aria-label="Hapus obat"
-                        >
-                          <i className="fa-solid fa-trash" aria-hidden="true"></i>
-                        </button>
-                      </div>
+                {manualMedicines.map((item, idx) => (
+                  <div key={idx} className="manual-row item-card-row">
+                    <div className="item-col-nama">
+                      <span className="item-field-label">Nama Obat &amp; Aturan Pakai</span>
+                      <input
+                        type="text"
+                        placeholder="Nama obat & aturan pakai (mis. Paracetamol 500mg 3x1)"
+                        value={item.nama}
+                        onChange={(e) => ubahObat(idx, 'nama', e.target.value)}
+                      />
                     </div>
-                  );
-                })}
+                    <div className="item-col-qty">
+                      <span className="item-field-label">Jumlah</span>
+                      <input
+                        type="number"
+                        min={1}
+                        placeholder="Qty"
+                        value={item.jumlah}
+                        onChange={(e) => ubahObat(idx, 'jumlah', e.target.value)}
+                        aria-label="Jumlah obat"
+                      />
+                    </div>
+                    <div className="item-col-harga">
+                      <span className="item-field-label">Harga Satuan</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={500}
+                        placeholder="Harga satuan (Rp)"
+                        value={item.harga}
+                        onChange={(e) => ubahObat(idx, 'harga', e.target.value)}
+                        aria-label="Harga satuan obat"
+                      />
+                    </div>
+                    <div className="item-col-subtotal">
+                      <span className="item-field-label">Subtotal</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={500}
+                        placeholder="Subtotal (Rp)"
+                        value={item.subtotal}
+                        onChange={(e) => ubahObat(idx, 'subtotal', e.target.value)}
+                        aria-label="Subtotal obat"
+                      />
+                    </div>
+                    <div className="item-col-aksi">
+                      <button
+                        type="button"
+                        className="btn-del-row"
+                        onClick={() => hapusObat(idx)}
+                        title="Hapus baris"
+                        aria-label="Hapus obat"
+                      >
+                        <i className="fa-solid fa-trash" aria-hidden="true"></i>
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>
 
-          {/* 9. Ringkasan Total Tagihan */}
+          {/* 8. Ringkasan Total Tagihan */}
           <div className="billing-summary pemeriksaan-billing">
             <div className="billing-row">
               <span>Subtotal Tindakan</span>
@@ -1097,7 +851,7 @@ function PemeriksaanBaruForm() {
             </div>
           </div>
 
-          {/* 10. Tombol Simpan Rekam Medis */}
+          {/* 9. Tombol Simpan Rekam Medis */}
           <div className="form-footer pemeriksaan-sticky-footer">
             <Link href="/rekam-medis" className="btn-cancel">
               Batal

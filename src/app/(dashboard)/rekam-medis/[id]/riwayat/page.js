@@ -53,24 +53,73 @@ function parseRupiahKeAngka(str) {
   return Number.isFinite(num) ? num : 0;
 }
 
+function splitTopLevel(str, delimiter) {
+  const parts = [];
+  let current = '';
+  let depth = 0;
+
+  for (let i = 0; i < str.length; i += 1) {
+    const ch = str[i];
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+
+    if (ch === delimiter && depth === 0) {
+      if (current.trim()) parts.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+
+  if (current.trim()) {
+    parts.push(current.trim());
+  }
+  return parts;
+}
+
 function parseDaftarItem(rawText, tipe) {
   if (!rawText) return [];
-  const parts = String(rawText)
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const parts = splitTopLevel(String(rawText), ',');
 
   return parts.map((part) => {
-    const match = part.match(/^(.*?)\s*\((\d+)x\s*@\s*(Rp\s*[\d.,]+)\)$/i);
-    if (match) {
-      const namaPenuh = match[1].trim();
-      const jumlah = Math.max(1, Number(match[2]) || 1);
-      const hargaSatuan = parseRupiahKeAngka(match[3]);
-      const subtotal = jumlah * hargaSatuan;
+    const fullMatch = part.match(
+      /^(.*?)\s*\((\d+)x\s*@\s*(Rp\s*[\d.,]+)\s*=\s*(Rp\s*[\d.,]+)\)\s*$/i
+    );
+    const manualMatch = part.match(
+      /^(.*?)\s*\((\d+)x\s*=\s*(Rp\s*[\d.,]+)\)\s*$/i
+    );
+    const unitMatch = part.match(
+      /^(.*?)\s*\((\d+)x\s*@\s*(Rp\s*[\d.,]+)\)\s*$/i
+    );
+
+    if (fullMatch || manualMatch || unitMatch) {
+      let namaPenuh = '';
+      let jumlah = 1;
+      let hargaSatuan = 0;
+      let subtotal = 0;
+
+      if (fullMatch) {
+        namaPenuh = fullMatch[1].trim();
+        jumlah = Math.max(1, Number(fullMatch[2]) || 1);
+        hargaSatuan = parseRupiahKeAngka(fullMatch[3]);
+        subtotal = parseRupiahKeAngka(fullMatch[4]);
+      } else if (manualMatch) {
+        namaPenuh = manualMatch[1].trim();
+        jumlah = Math.max(1, Number(manualMatch[2]) || 1);
+        hargaSatuan = parseRupiahKeAngka(manualMatch[3]);
+        subtotal = hargaSatuan;
+      } else {
+        namaPenuh = unitMatch[1].trim();
+        jumlah = Math.max(1, Number(unitMatch[2]) || 1);
+        hargaSatuan = parseRupiahKeAngka(unitMatch[3]);
+        subtotal = jumlah * hargaSatuan;
+      }
 
       if (tipe === 'obat') {
         const dosisMatch = namaPenuh.match(/\b(\d+\s*(?:mg|mcg|g|ml|iu|%))\b/i);
-        const aturanMatch = namaPenuh.match(/\b(\d+\s*x\s*\d+(?:\s*(?:hari|jam))?|prn|bila perlu|sebelum makan|sesudah makan)\b/i);
+        const aturanMatch = namaPenuh.match(
+          /\b(\d+\s*x\s*\d+(?:\s*(?:hari|jam))?|prn|bila perlu|sebelum makan|sesudah makan)\b/i
+        );
         return {
           nama: namaPenuh,
           dosis: dosisMatch ? dosisMatch[1] : '-',
@@ -114,66 +163,55 @@ function ekstrakDataTerstruktur(record) {
   let diagnosaUtama = rawDiagnosa;
   let diagnosaTambahan = '-';
   let catatanParsed = '';
-  let ttvParsed = {};
-  let fisikParsed = {};
+  const ttvParsed = {};
   let tindakanParsed = [];
   let obatParsed = [];
 
-  const parenMatch = rawDiagnosa.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
-  if (parenMatch) {
-    diagnosaUtama = parenMatch[1].trim() || '-';
-    const segmenList = parenMatch[2]
-      .split('|')
-      .map((s) => s.trim())
-      .filter(Boolean);
+  const firstOpen = rawDiagnosa.indexOf('(');
+  const lastClose = rawDiagnosa.lastIndexOf(')');
 
-    for (const seg of segmenList) {
-      if (seg.toLowerCase().startsWith('catatan:')) {
-        catatanParsed = seg.replace(/^catatan:\s*/i, '').trim();
-      } else if (seg.toLowerCase().startsWith('ttv & antropometri:')) {
-        const isiTtv = seg.replace(/^ttv & antropometri:\s*/i, '').trim();
-        isiTtv.split(',').forEach((item) => {
-          const trimmed = item.trim();
-          if (/^td:/i.test(trimmed)) {
-            const tdVal = trimmed.replace(/^td:\s*/i, '').trim();
-            const tdParts = tdVal.replace(/\s*mmhg$/i, '').split('/');
-            if (tdParts[0] && tdParts[0].trim() !== '-') ttvParsed.sistolik = tdParts[0].trim();
-            if (tdParts[1] && tdParts[1].trim() !== '-') ttvParsed.diastolik = tdParts[1].trim();
-          } else if (/^nadi:/i.test(trimmed)) {
-            ttvParsed.nadi = trimmed.replace(/^nadi:\s*/i, '').replace(/\s*kali\/menit|\s*x\/menit/i, '').trim();
-          } else if (/^suhu:/i.test(trimmed)) {
-            ttvParsed.suhu = trimmed.replace(/^suhu:\s*/i, '').replace(/\s*°?c$/i, '').trim();
-          } else if (/^rr:/i.test(trimmed)) {
-            ttvParsed.rr = trimmed.replace(/^rr:\s*/i, '').replace(/\s*kali\/menit|\s*x\/menit/i, '').trim();
-          } else if (/^tb:/i.test(trimmed)) {
-            ttvParsed.tb = trimmed.replace(/^tb:\s*/i, '').replace(/\s*cm$/i, '').trim();
-          } else if (/^bb:/i.test(trimmed)) {
-            ttvParsed.bb = trimmed.replace(/^bb:\s*/i, '').replace(/\s*kg$/i, '').trim();
-          } else if (/^imt:/i.test(trimmed)) {
-            ttvParsed.imt = trimmed.replace(/^imt:\s*/i, '').replace(/\s*kg\/m²/i, '').trim();
-          } else if (/^spo₂:|^spo2:/i.test(trimmed)) {
-            ttvParsed.spo2 = trimmed.replace(/^spo₂:|^spo2:/i, '').replace(/%$/, '').trim();
-          }
-        });
-      } else if (seg.toLowerCase().startsWith('pemeriksaan fisik:')) {
-        const isiFisik = seg.replace(/^pemeriksaan fisik:\s*/i, '').trim();
-        isiFisik.split(',').forEach((item) => {
-          const trimmed = item.trim();
-          if (/^ku:/i.test(trimmed)) fisikParsed.keadaanUmum = trimmed.replace(/^ku:\s*/i, '').trim();
-          else if (/^kesadaran:/i.test(trimmed)) fisikParsed.kesadaran = trimmed.replace(/^kesadaran:\s*/i, '').trim();
-          else if (/^kepala:/i.test(trimmed)) fisikParsed.kepala = trimmed.replace(/^kepala:\s*/i, '').trim();
-          else if (/^mata & tht:/i.test(trimmed)) fisikParsed.mataTht = trimmed.replace(/^mata & tht:\s*/i, '').trim();
-          else if (/^jantung:/i.test(trimmed)) fisikParsed.jantung = trimmed.replace(/^jantung:\s*/i, '').trim();
-          else if (/^paru:/i.test(trimmed)) fisikParsed.paru = trimmed.replace(/^paru:\s*/i, '').trim();
-          else if (/^abdomen:/i.test(trimmed)) fisikParsed.abdomen = trimmed.replace(/^abdomen:\s*/i, '').trim();
-          else if (/^ekstremitas:/i.test(trimmed)) fisikParsed.ekstremitas = trimmed.replace(/^ekstremitas:\s*/i, '').trim();
-        });
-      } else if (seg.toLowerCase().startsWith('tindakan:')) {
-        tindakanParsed = parseDaftarItem(seg.replace(/^tindakan:\s*/i, '').trim(), 'tindakan');
-      } else if (seg.toLowerCase().startsWith('resep obat:')) {
-        obatParsed = parseDaftarItem(seg.replace(/^resep obat:\s*/i, '').trim(), 'obat');
-      } else if (seg.toLowerCase().startsWith('diagnosa tambahan:')) {
-        diagnosaTambahan = seg.replace(/^diagnosa tambahan:\s*/i, '').trim() || '-';
+  if (firstOpen !== -1 && lastClose > firstOpen) {
+    const isiDalam = rawDiagnosa.slice(firstOpen + 1, lastClose).trim();
+    const isStructuredMeta =
+      /(?:^|\|\s*)(?:catatan|ttv\s*&\s*antropometri|tindakan|resep\s*obat|diagnosa\s*tambahan)\s*:/i.test(
+        isiDalam
+      );
+
+    if (isStructuredMeta) {
+      diagnosaUtama = rawDiagnosa.slice(0, firstOpen).trim() || '-';
+      const segmenList = splitTopLevel(isiDalam, '|');
+
+      for (const seg of segmenList) {
+        if (/^catatan\s*:/i.test(seg)) {
+          catatanParsed = seg.replace(/^catatan\s*:\s*/i, '').trim();
+        } else if (/^ttv\s*&\s*antropometri\s*:/i.test(seg)) {
+          const isiTtv = seg.replace(/^ttv\s*&\s*antropometri\s*:\s*/i, '').trim();
+          splitTopLevel(isiTtv, ',').forEach((item) => {
+            const trimmed = item.trim();
+            if (/^td\s*:/i.test(trimmed)) {
+              const tdVal = trimmed.replace(/^td\s*:\s*/i, '').trim();
+              const tdParts = tdVal.replace(/\s*mmhg$/i, '').split('/');
+              if (tdParts[0] && tdParts[0].trim() !== '-') ttvParsed.sistolik = tdParts[0].trim();
+              if (tdParts[1] && tdParts[1].trim() !== '-') ttvParsed.diastolik = tdParts[1].trim();
+            } else if (/^tb\s*:/i.test(trimmed)) {
+              ttvParsed.tb = trimmed.replace(/^tb\s*:\s*/i, '').replace(/\s*cm$/i, '').trim();
+            } else if (/^bb\s*:/i.test(trimmed)) {
+              ttvParsed.bb = trimmed.replace(/^bb\s*:\s*/i, '').replace(/\s*kg$/i, '').trim();
+            }
+          });
+        } else if (/^tindakan\s*:/i.test(seg)) {
+          tindakanParsed = parseDaftarItem(
+            seg.replace(/^tindakan\s*:\s*/i, '').trim(),
+            'tindakan'
+          );
+        } else if (/^resep\s*obat\s*:/i.test(seg)) {
+          obatParsed = parseDaftarItem(
+            seg.replace(/^resep\s*obat\s*:\s*/i, '').trim(),
+            'obat'
+          );
+        } else if (/^diagnosa\s*tambahan\s*:/i.test(seg)) {
+          diagnosaTambahan = seg.replace(/^diagnosa\s*tambahan\s*:\s*/i, '').trim() || '-';
+        }
       }
     }
   }
@@ -190,27 +228,17 @@ function ekstrakDataTerstruktur(record) {
     tekananDarah = `Diastolik ${Math.round(diastolikNum)} mmHg (Sistolik -)`;
   }
 
-  const nadiNum = parseAngkaPositif(record?.nadi ?? ttvParsed.nadi);
-  const suhuNum = parseAngkaPositif(record?.suhu_tubuh ?? ttvParsed.suhu);
-  const rrNum = parseAngkaPositif(record?.frekuensi_napas ?? ttvParsed.rr);
-  const spo2Num = parseAngkaPositif(record?.spo2 ?? ttvParsed.spo2);
   const tbNum = parseAngkaPositif(record?.tinggi_badan ?? ttvParsed.tb);
   const bbNum = parseAngkaPositif(record?.berat_badan ?? ttvParsed.bb);
 
-  let imtTampil = '-';
-  const imtDb = parseAngkaPositif(record?.imt ?? ttvParsed.imt);
-  if (tbNum && bbNum) {
-    const tinggiMeter = tbNum / 100;
-    const calcImt = bbNum / (tinggiMeter * tinggiMeter);
-    if (Number.isFinite(calcImt) && calcImt > 0) {
-      imtTampil = `${calcImt.toFixed(1)} kg/m²`;
-    }
-  } else if (imtDb) {
-    imtTampil = `${imtDb.toFixed(1)} kg/m²`;
-  }
-
-  const totalTindakanHitung = tindakanParsed.reduce((acc, item) => acc + Number(item.subtotal || 0), 0);
-  const totalObatHitung = obatParsed.reduce((acc, item) => acc + Number(item.subtotal || 0), 0);
+  const totalTindakanHitung = tindakanParsed.reduce(
+    (acc, item) => acc + Number(item.subtotal || 0),
+    0
+  );
+  const totalObatHitung = obatParsed.reduce(
+    (acc, item) => acc + Number(item.subtotal || 0),
+    0
+  );
   const totalTagihanDb = Number(record?.total_biaya);
 
   const subtotalTindakan =
@@ -220,8 +248,7 @@ function ekstrakDataTerstruktur(record) {
       ? totalTagihanDb
       : 0;
 
-  const subtotalObat =
-    obatParsed.length > 0 ? totalObatHitung : 0;
+  const subtotalObat = obatParsed.length > 0 ? totalObatHitung : 0;
 
   const totalTagihan =
     Number.isFinite(totalTagihanDb) && totalTagihanDb > 0
@@ -234,23 +261,8 @@ function ekstrakDataTerstruktur(record) {
     catatanEdukasi: tampilStrip(record?.catatan_dokter ?? catatanParsed),
     ttv: {
       tekananDarah,
-      nadi: nadiNum ? `${Math.round(nadiNum)} kali/menit` : '-',
-      suhuTubuh: suhuNum ? `${suhuNum} °C` : '-',
-      frekuensiNapas: rrNum ? `${Math.round(rrNum)} kali/menit` : '-',
-      spo2: spo2Num ? `${Math.round(spo2Num)} %` : '-',
       tinggiBadan: tbNum ? `${tbNum} cm` : '-',
       beratBadan: bbNum ? `${bbNum} kg` : '-',
-      imt: imtTampil,
-    },
-    pemeriksaanFisik: {
-      keadaanUmum: tampilStrip(record?.keadaan_umum ?? fisikParsed.keadaanUmum),
-      kesadaran: tampilStrip(record?.kesadaran ?? fisikParsed.kesadaran),
-      kepala: tampilStrip(record?.pemeriksaan_kepala ?? fisikParsed.kepala),
-      mataTht: tampilStrip(record?.pemeriksaan_mata_tht ?? fisikParsed.mataTht),
-      jantung: tampilStrip(record?.pemeriksaan_jantung ?? fisikParsed.jantung),
-      paru: tampilStrip(record?.pemeriksaan_paru ?? fisikParsed.paru),
-      abdomen: tampilStrip(record?.pemeriksaan_abdomen ?? fisikParsed.abdomen),
-      ekstremitas: tampilStrip(record?.pemeriksaan_ekstremitas ?? fisikParsed.ekstremitas),
     },
     tindakanList: tindakanParsed,
     obatList: obatParsed,
@@ -442,32 +454,12 @@ export default function RiwayatKunjunganPage() {
                   <strong className="riwayat-kv-value">{detailTerstruktur.ttv.tekananDarah}</strong>
                 </div>
                 <div className="riwayat-kv-item">
-                  <span className="riwayat-kv-label">Nadi</span>
-                  <strong className="riwayat-kv-value">{detailTerstruktur.ttv.nadi}</strong>
-                </div>
-                <div className="riwayat-kv-item">
-                  <span className="riwayat-kv-label">Suhu Tubuh</span>
-                  <strong className="riwayat-kv-value">{detailTerstruktur.ttv.suhuTubuh}</strong>
-                </div>
-                <div className="riwayat-kv-item">
-                  <span className="riwayat-kv-label">Frekuensi Pernapasan</span>
-                  <strong className="riwayat-kv-value">{detailTerstruktur.ttv.frekuensiNapas}</strong>
-                </div>
-                <div className="riwayat-kv-item">
-                  <span className="riwayat-kv-label">SpO₂</span>
-                  <strong className="riwayat-kv-value">{detailTerstruktur.ttv.spo2}</strong>
-                </div>
-                <div className="riwayat-kv-item">
                   <span className="riwayat-kv-label">Tinggi Badan (TB)</span>
                   <strong className="riwayat-kv-value">{detailTerstruktur.ttv.tinggiBadan}</strong>
                 </div>
                 <div className="riwayat-kv-item">
                   <span className="riwayat-kv-label">Berat Badan (BB)</span>
                   <strong className="riwayat-kv-value">{detailTerstruktur.ttv.beratBadan}</strong>
-                </div>
-                <div className="riwayat-kv-item">
-                  <span className="riwayat-kv-label">IMT / BMI</span>
-                  <strong className="riwayat-kv-value">{detailTerstruktur.ttv.imt}</strong>
                 </div>
               </div>
             </div>
@@ -483,45 +475,6 @@ export default function RiwayatKunjunganPage() {
                 <div className="riwayat-kv-item">
                   <span className="riwayat-kv-label">Diagnosis Tambahan</span>
                   <strong className="riwayat-kv-value">{detailTerstruktur.diagnosaTambahan}</strong>
-                </div>
-              </div>
-            </div>
-
-            {/* Pemeriksaan Fisik */}
-            <div className="riwayat-block">
-              <h2 className="riwayat-block-title">Pemeriksaan Fisik</h2>
-              <div className="riwayat-fisik-grid">
-                <div className="riwayat-kv-item">
-                  <span className="riwayat-kv-label">Keadaan Umum</span>
-                  <span className="riwayat-kv-value">{detailTerstruktur.pemeriksaanFisik.keadaanUmum}</span>
-                </div>
-                <div className="riwayat-kv-item">
-                  <span className="riwayat-kv-label">Kesadaran</span>
-                  <span className="riwayat-kv-value">{detailTerstruktur.pemeriksaanFisik.kesadaran}</span>
-                </div>
-                <div className="riwayat-kv-item">
-                  <span className="riwayat-kv-label">Pemeriksaan Kepala</span>
-                  <span className="riwayat-kv-value">{detailTerstruktur.pemeriksaanFisik.kepala}</span>
-                </div>
-                <div className="riwayat-kv-item">
-                  <span className="riwayat-kv-label">Pemeriksaan Mata dan THT</span>
-                  <span className="riwayat-kv-value">{detailTerstruktur.pemeriksaanFisik.mataTht}</span>
-                </div>
-                <div className="riwayat-kv-item">
-                  <span className="riwayat-kv-label">Pemeriksaan Jantung</span>
-                  <span className="riwayat-kv-value">{detailTerstruktur.pemeriksaanFisik.jantung}</span>
-                </div>
-                <div className="riwayat-kv-item">
-                  <span className="riwayat-kv-label">Pemeriksaan Paru</span>
-                  <span className="riwayat-kv-value">{detailTerstruktur.pemeriksaanFisik.paru}</span>
-                </div>
-                <div className="riwayat-kv-item">
-                  <span className="riwayat-kv-label">Pemeriksaan Abdomen</span>
-                  <span className="riwayat-kv-value">{detailTerstruktur.pemeriksaanFisik.abdomen}</span>
-                </div>
-                <div className="riwayat-kv-item">
-                  <span className="riwayat-kv-label">Pemeriksaan Ekstremitas</span>
-                  <span className="riwayat-kv-value">{detailTerstruktur.pemeriksaanFisik.ekstremitas}</span>
                 </div>
               </div>
             </div>

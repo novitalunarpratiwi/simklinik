@@ -50,16 +50,6 @@ function bersihkanInputAngka(raw, { min = 0, max = 999999999, allowDecimal = fal
   return normalized;
 }
 
-function hitungImt(tbCm, bbKg) {
-  const tb = parseAngkaPositif(tbCm);
-  const bb = parseAngkaPositif(bbKg);
-  if (!tb || !bb || tb < 30 || tb > 260 || bb > 400) return '-';
-  const tinggiMeter = tb / 100;
-  const imt = bb / (tinggiMeter * tinggiMeter);
-  if (!Number.isFinite(imt) || imt <= 0) return '-';
-  return imt.toFixed(1);
-}
-
 function formatTekananDarah(sistolik, diastolik) {
   const sis = parseAngkaPositif(sistolik);
   const dia = parseAngkaPositif(diastolik);
@@ -75,20 +65,50 @@ function normalisasiTeksOpsional(val) {
   return trimmed;
 }
 
-function parseListItem(partText) {
+function parseListItem(partText, tipe = 'tindakan') {
   const clean = String(partText || '').trim();
-  const match = clean.match(/^(.*?)\s*\((\d+)x\s*@\s*([^\)]+)\)\s*$/i);
-  if (match) {
+
+  // Format baru: Nama (5x @ Rp 3.000 = Rp 15.000)
+  const fullMatch = clean.match(/^(.*?)\s*\((\d+)x\s*@\s*([^=]+?)\s*=\s*([^\)]+)\)\s*$/i);
+  if (fullMatch) {
     return {
-      nama: match[1].trim(),
-      jumlah: Math.max(1, Number(match[2]) || 1),
-      harga: parseAngkaRupiah(match[3]),
+      nama: fullMatch[1].trim(),
+      jumlah: Math.max(1, Number(fullMatch[2]) || 1),
+      harga: parseAngkaRupiah(fullMatch[3]),
+      subtotal: parseAngkaRupiah(fullMatch[4]),
     };
   }
+
+  // Format sebelumnya: Nama (5x = Rp 15.000)
+  const manualMatch = clean.match(/^(.*?)\s*\((\d+)x\s*=\s*([^\)]+)\)\s*$/i);
+  if (manualMatch) {
+    const val = parseAngkaRupiah(manualMatch[3]);
+    return {
+      nama: manualMatch[1].trim(),
+      jumlah: Math.max(1, Number(manualMatch[2]) || 1),
+      harga: val,
+      subtotal: val,
+    };
+  }
+
+  // Format lama: Nama (5x @ Rp 3.000)
+  const unitMatch = clean.match(/^(.*?)\s*\((\d+)x\s*@\s*([^\)]+)\)\s*$/i);
+  if (unitMatch) {
+    const qty = Math.max(1, Number(unitMatch[2]) || 1);
+    const unitPrice = parseAngkaRupiah(unitMatch[3]);
+    return {
+      nama: unitMatch[1].trim(),
+      jumlah: qty,
+      harga: unitPrice,
+      subtotal: tipe === 'obat' ? unitPrice * qty : unitPrice,
+    };
+  }
+
   return {
     nama: clean,
     jumlah: 1,
     harga: 0,
+    subtotal: 0,
   };
 }
 
@@ -153,25 +173,8 @@ function parseDiagnosaGabungan(rawDiagnosa, fallbackTotal, record = {}) {
   const ttvParsed = {
     sistolik: record.tekanan_darah_sistolik ? String(record.tekanan_darah_sistolik) : '',
     diastolik: record.tekanan_darah_diastolik ? String(record.tekanan_darah_diastolik) : '',
-    nadi: record.nadi ? String(record.nadi) : '',
-    suhu: record.suhu_tubuh ? String(record.suhu_tubuh) : '',
-    rr: record.frekuensi_napas ? String(record.frekuensi_napas) : '',
     tb: record.tinggi_badan ? String(record.tinggi_badan) : '',
     bb: record.berat_badan ? String(record.berat_badan) : '',
-    spo2: record.spo2 ? String(record.spo2) : '',
-  };
-
-  const fisikParsed = {
-    keadaan_umum: record.keadaan_umum ? String(record.keadaan_umum) : '',
-    kesadaran: record.kesadaran ? String(record.kesadaran) : '',
-    pemeriksaan_kepala: record.pemeriksaan_kepala ? String(record.pemeriksaan_kepala) : '',
-    pemeriksaan_mata_tht: record.pemeriksaan_mata_tht ? String(record.pemeriksaan_mata_tht) : '',
-    pemeriksaan_jantung: record.pemeriksaan_jantung ? String(record.pemeriksaan_jantung) : '',
-    pemeriksaan_paru: record.pemeriksaan_paru ? String(record.pemeriksaan_paru) : '',
-    pemeriksaan_abdomen: record.pemeriksaan_abdomen ? String(record.pemeriksaan_abdomen) : '',
-    pemeriksaan_ekstremitas: record.pemeriksaan_ekstremitas
-      ? String(record.pemeriksaan_ekstremitas)
-      : '',
   };
 
   if (firstOpen !== -1 && lastClose > firstOpen) {
@@ -199,53 +202,19 @@ function parseDiagnosaGabungan(rawDiagnosa, fallbackTotal, record = {}) {
               const dNum = parseAngkaPositif(tdParts[1]);
               if (dNum) ttvParsed.diastolik = String(Math.round(dNum));
             }
-          } else if (!ttvParsed.nadi && /^nadi\s*:/i.test(p)) {
-            const nNum = parseAngkaPositif(p.replace(/^nadi\s*:/i, ''));
-            if (nNum) ttvParsed.nadi = String(Math.round(nNum));
-          } else if (!ttvParsed.suhu && /^suhu\s*:/i.test(p)) {
-            const tNum = parseAngkaPositif(p.replace(/^suhu\s*:/i, ''));
-            if (tNum) ttvParsed.suhu = String(tNum);
-          } else if (!ttvParsed.rr && /^rr\s*:/i.test(p)) {
-            const rNum = parseAngkaPositif(p.replace(/^rr\s*:/i, ''));
-            if (rNum) ttvParsed.rr = String(Math.round(rNum));
           } else if (!ttvParsed.tb && /^tb\s*:/i.test(p)) {
             const tbNum = parseAngkaPositif(p.replace(/^tb\s*:/i, ''));
             if (tbNum) ttvParsed.tb = String(tbNum);
           } else if (!ttvParsed.bb && /^bb\s*:/i.test(p)) {
             const bbNum = parseAngkaPositif(p.replace(/^bb\s*:/i, ''));
             if (bbNum) ttvParsed.bb = String(bbNum);
-          } else if (!ttvParsed.spo2 && /^(spo₂|spo2)\s*:/i.test(p)) {
-            const spNum = parseAngkaPositif(p.replace(/^(spo₂|spo2)\s*:/i, ''));
-            if (spNum) ttvParsed.spo2 = String(Math.round(spNum));
-          }
-        });
-      } else if (/^pemeriksaan\s*fisik\s*:/i.test(segmen)) {
-        const isiFisik = segmen.replace(/^pemeriksaan\s*fisik\s*:/i, '').trim();
-        splitTopLevelComma(isiFisik).forEach((part) => {
-          const p = part.trim();
-          if (!fisikParsed.keadaan_umum && /^ku\s*:/i.test(p)) {
-            fisikParsed.keadaan_umum = p.replace(/^ku\s*:/i, '').trim();
-          } else if (!fisikParsed.kesadaran && /^kesadaran\s*:/i.test(p)) {
-            fisikParsed.kesadaran = p.replace(/^kesadaran\s*:/i, '').trim();
-          } else if (!fisikParsed.pemeriksaan_kepala && /^kepala\s*:/i.test(p)) {
-            fisikParsed.pemeriksaan_kepala = p.replace(/^kepala\s*:/i, '').trim();
-          } else if (!fisikParsed.pemeriksaan_mata_tht && /^mata\s*&\s*tht\s*:/i.test(p)) {
-            fisikParsed.pemeriksaan_mata_tht = p.replace(/^mata\s*&\s*tht\s*:/i, '').trim();
-          } else if (!fisikParsed.pemeriksaan_jantung && /^jantung\s*:/i.test(p)) {
-            fisikParsed.pemeriksaan_jantung = p.replace(/^jantung\s*:/i, '').trim();
-          } else if (!fisikParsed.pemeriksaan_paru && /^paru\s*:/i.test(p)) {
-            fisikParsed.pemeriksaan_paru = p.replace(/^paru\s*:/i, '').trim();
-          } else if (!fisikParsed.pemeriksaan_abdomen && /^abdomen\s*:/i.test(p)) {
-            fisikParsed.pemeriksaan_abdomen = p.replace(/^abdomen\s*:/i, '').trim();
-          } else if (!fisikParsed.pemeriksaan_ekstremitas && /^ekstremitas\s*:/i.test(p)) {
-            fisikParsed.pemeriksaan_ekstremitas = p.replace(/^ekstremitas\s*:/i, '').trim();
           }
         });
       } else if (/^tindakan\s*:/i.test(segmen)) {
         const isiTindakan = segmen.replace(/^tindakan\s*:/i, '').trim();
         if (isiTindakan) {
           splitTopLevelComma(isiTindakan).forEach((item) => {
-            const parsed = parseListItem(item);
+            const parsed = parseListItem(item, 'tindakan');
             if (parsed.nama) treatments.push(parsed);
           });
         }
@@ -253,7 +222,7 @@ function parseDiagnosaGabungan(rawDiagnosa, fallbackTotal, record = {}) {
         const isiObat = segmen.replace(/^resep\s*obat\s*:/i, '').trim();
         if (isiObat) {
           splitTopLevelComma(isiObat).forEach((item) => {
-            const parsed = parseListItem(item);
+            const parsed = parseListItem(item, 'obat');
             if (parsed.nama) medicines.push(parsed);
           });
         }
@@ -265,7 +234,6 @@ function parseDiagnosaGabungan(rawDiagnosa, fallbackTotal, record = {}) {
     diagnosa: diagnosaInti === '-' ? '' : diagnosaInti,
     catatan: catatan === '-' ? '' : catatan,
     ttv: ttvParsed,
-    fisik: fisikParsed,
     treatments,
     medicines,
     fallbackTotal: Number(fallbackTotal || 0),
@@ -335,20 +303,8 @@ export default function DaftarRekamMedisPage() {
     manualBiaya: 0,
     tensi_sistolik: '',
     tensi_diastolik: '',
-    nadi: '',
-    suhu_tubuh: '',
-    frekuensi_napas: '',
     tinggi_badan: '',
     berat_badan: '',
-    spo2: '',
-    keadaan_umum: '',
-    kesadaran: '',
-    pemeriksaan_kepala: '',
-    pemeriksaan_mata_tht: '',
-    pemeriksaan_jantung: '',
-    pemeriksaan_paru: '',
-    pemeriksaan_abdomen: '',
-    pemeriksaan_ekstremitas: '',
   });
   const [editTreatments, setEditTreatments] = useState([]);
   const [editMedicines, setEditMedicines] = useState([]);
@@ -411,7 +367,7 @@ export default function DaftarRekamMedisPage() {
     const parsed = parseDiagnosaGabungan(item.diagnosa, item.total_biaya, item);
     const subtotalParsed =
       parsed.treatments.reduce((s, t) => s + t.harga * t.jumlah, 0) +
-      parsed.medicines.reduce((s, m) => s + m.harga * m.jumlah, 0);
+      parsed.medicines.reduce((s, m) => s + Number(m.subtotal || 0), 0);
 
     const selisihBiaya =
       parsed.treatments.length === 0 && parsed.medicines.length === 0
@@ -425,20 +381,8 @@ export default function DaftarRekamMedisPage() {
       manualBiaya: selisihBiaya,
       tensi_sistolik: parsed.ttv.sistolik || '',
       tensi_diastolik: parsed.ttv.diastolik || '',
-      nadi: parsed.ttv.nadi || '',
-      suhu_tubuh: parsed.ttv.suhu || '',
-      frekuensi_napas: parsed.ttv.rr || '',
       tinggi_badan: parsed.ttv.tb || '',
       berat_badan: parsed.ttv.bb || '',
-      spo2: parsed.ttv.spo2 || '',
-      keadaan_umum: parsed.fisik.keadaan_umum || '',
-      kesadaran: parsed.fisik.kesadaran || '',
-      pemeriksaan_kepala: parsed.fisik.pemeriksaan_kepala || '',
-      pemeriksaan_mata_tht: parsed.fisik.pemeriksaan_mata_tht || '',
-      pemeriksaan_jantung: parsed.fisik.pemeriksaan_jantung || '',
-      pemeriksaan_paru: parsed.fisik.pemeriksaan_paru || '',
-      pemeriksaan_abdomen: parsed.fisik.pemeriksaan_abdomen || '',
-      pemeriksaan_ekstremitas: parsed.fisik.pemeriksaan_ekstremitas || '',
     });
     setEditTreatments(parsed.treatments);
     setEditMedicines(parsed.medicines);
@@ -476,7 +420,7 @@ export default function DaftarRekamMedisPage() {
   }
 
   function tambahObatEdit() {
-    setEditMedicines((prev) => [...prev, { nama: '', jumlah: 1, harga: 0 }]);
+    setEditMedicines((prev) => [...prev, { nama: '', jumlah: 1, harga: 0, subtotal: 0 }]);
   }
 
   function ubahObatEdit(index, field, value) {
@@ -486,6 +430,7 @@ export default function DaftarRekamMedisPage() {
         if (field === 'nama') return { ...item, nama: value };
         if (field === 'jumlah') return { ...item, jumlah: Math.max(1, Number(value) || 1) };
         if (field === 'harga') return { ...item, harga: Math.max(0, Number(value) || 0) };
+        if (field === 'subtotal') return { ...item, subtotal: Math.max(0, Number(value) || 0) };
         return item;
       })
     );
@@ -494,11 +439,6 @@ export default function DaftarRekamMedisPage() {
   function hapusObatEdit(index) {
     setEditMedicines((prev) => prev.filter((_, idx) => idx !== index));
   }
-
-  const imtEdit = useMemo(
-    () => hitungImt(editForm.tinggi_badan, editForm.berat_badan),
-    [editForm.tinggi_badan, editForm.berat_badan]
-  );
 
   const tekananDarahEditTampil = useMemo(
     () => formatTekananDarah(editForm.tensi_sistolik, editForm.tensi_diastolik),
@@ -515,11 +455,7 @@ export default function DaftarRekamMedisPage() {
   );
 
   const totalObatEdit = useMemo(
-    () =>
-      editMedicines.reduce(
-        (sum, item) => sum + Number(item.harga || 0) * Number(item.jumlah || 1),
-        0
-      ),
+    () => editMedicines.reduce((sum, item) => sum + Number(item.subtotal || 0), 0),
     [editMedicines]
   );
 
@@ -538,52 +474,13 @@ export default function DaftarRekamMedisPage() {
 
     const sisVal = parseAngkaPositif(editForm.tensi_sistolik);
     const diaVal = parseAngkaPositif(editForm.tensi_diastolik);
-    const nadiVal = parseAngkaPositif(editForm.nadi);
-    const suhuVal = parseAngkaPositif(editForm.suhu_tubuh);
-    const rrVal = parseAngkaPositif(editForm.frekuensi_napas);
     const tbVal = parseAngkaPositif(editForm.tinggi_badan);
     const bbVal = parseAngkaPositif(editForm.berat_badan);
-    const spo2Val = parseAngkaPositif(editForm.spo2);
-    const imtVal = imtEdit !== '-' ? Number(imtEdit) : null;
 
     const ringkasanTtv = [
       sisVal || diaVal ? `TD: ${tekananDarahEditTampil}` : null,
-      nadiVal ? `Nadi: ${Math.round(nadiVal)} x/menit` : null,
-      suhuVal ? `Suhu: ${suhuVal} °C` : null,
-      rrVal ? `RR: ${Math.round(rrVal)} x/menit` : null,
       tbVal ? `TB: ${tbVal} cm` : null,
       bbVal ? `BB: ${bbVal} kg` : null,
-      imtVal ? `IMT: ${imtVal} kg/m²` : null,
-      spo2Val ? `SpO₂: ${Math.round(spo2Val)}%` : null,
-    ]
-      .filter(Boolean)
-      .join(', ');
-
-    const ringkasanFisik = [
-      normalisasiTeksOpsional(editForm.keadaan_umum)
-        ? `KU: ${normalisasiTeksOpsional(editForm.keadaan_umum)}`
-        : null,
-      normalisasiTeksOpsional(editForm.kesadaran)
-        ? `Kesadaran: ${normalisasiTeksOpsional(editForm.kesadaran)}`
-        : null,
-      normalisasiTeksOpsional(editForm.pemeriksaan_kepala)
-        ? `Kepala: ${normalisasiTeksOpsional(editForm.pemeriksaan_kepala)}`
-        : null,
-      normalisasiTeksOpsional(editForm.pemeriksaan_mata_tht)
-        ? `Mata & THT: ${normalisasiTeksOpsional(editForm.pemeriksaan_mata_tht)}`
-        : null,
-      normalisasiTeksOpsional(editForm.pemeriksaan_jantung)
-        ? `Jantung: ${normalisasiTeksOpsional(editForm.pemeriksaan_jantung)}`
-        : null,
-      normalisasiTeksOpsional(editForm.pemeriksaan_paru)
-        ? `Paru: ${normalisasiTeksOpsional(editForm.pemeriksaan_paru)}`
-        : null,
-      normalisasiTeksOpsional(editForm.pemeriksaan_abdomen)
-        ? `Abdomen: ${normalisasiTeksOpsional(editForm.pemeriksaan_abdomen)}`
-        : null,
-      normalisasiTeksOpsional(editForm.pemeriksaan_ekstremitas)
-        ? `Ekstremitas: ${normalisasiTeksOpsional(editForm.pemeriksaan_ekstremitas)}`
-        : null,
     ]
       .filter(Boolean)
       .join(', ');
@@ -605,7 +502,9 @@ export default function DaftarRekamMedisPage() {
           validMedicines
             .map(
               (m) =>
-                `${m.nama.trim()} (${Number(m.jumlah || 1)}x @ ${formatRupiah(Number(m.harga || 0))})`
+                `${m.nama.trim()} (${Number(m.jumlah || 1)}x @ ${formatRupiah(
+                  Number(m.harga || 0)
+                )} = ${formatRupiah(Number(m.subtotal || 0))})`
             )
             .join(', ')
         : '';
@@ -615,7 +514,6 @@ export default function DaftarRekamMedisPage() {
         ? `Catatan: ${normalisasiTeksOpsional(editForm.catatan)}`
         : '',
       ringkasanTtv ? `TTV & Antropometri: ${ringkasanTtv}` : '',
-      ringkasanFisik ? `Pemeriksaan Fisik: ${ringkasanFisik}` : '',
       ringkasanTindakan,
       ringkasanObat,
     ]
@@ -633,21 +531,8 @@ export default function DaftarRekamMedisPage() {
       total_biaya: grandTotalEdit,
       tekanan_darah_sistolik: sisVal ? Math.round(sisVal) : null,
       tekanan_darah_diastolik: diaVal ? Math.round(diaVal) : null,
-      nadi: nadiVal ? Math.round(nadiVal) : null,
-      suhu_tubuh: suhuVal,
-      frekuensi_napas: rrVal ? Math.round(rrVal) : null,
       tinggi_badan: tbVal,
       berat_badan: bbVal,
-      imt: imtVal,
-      spo2: spo2Val ? Math.round(spo2Val) : null,
-      keadaan_umum: normalisasiTeksOpsional(editForm.keadaan_umum),
-      kesadaran: normalisasiTeksOpsional(editForm.kesadaran),
-      pemeriksaan_kepala: normalisasiTeksOpsional(editForm.pemeriksaan_kepala),
-      pemeriksaan_mata_tht: normalisasiTeksOpsional(editForm.pemeriksaan_mata_tht),
-      pemeriksaan_jantung: normalisasiTeksOpsional(editForm.pemeriksaan_jantung),
-      pemeriksaan_paru: normalisasiTeksOpsional(editForm.pemeriksaan_paru),
-      pemeriksaan_abdomen: normalisasiTeksOpsional(editForm.pemeriksaan_abdomen),
-      pemeriksaan_ekstremitas: normalisasiTeksOpsional(editForm.pemeriksaan_ekstremitas),
       catatan_dokter: normalisasiTeksOpsional(editForm.catatan),
     };
 
@@ -930,7 +815,6 @@ export default function DaftarRekamMedisPage() {
                 <div className="rm-edit-section-head">
                   <div>
                     <h3>Tanda-Tanda Vital dan Antropometri</h3>
-                    <p className="section-hint">Opsional — kosongkan jika tidak diperiksa</p>
                   </div>
                 </div>
 
@@ -964,52 +848,6 @@ export default function DaftarRekamMedisPage() {
                       <span className="td-unit">mmHg</span>
                     </div>
                     <span className="field-meta">Tampilan: {tekananDarahEditTampil}</span>
-                  </div>
-
-                  <div className="form-group">
-                    <label htmlFor="edit-rm-nadi">Nadi (kali/menit)</label>
-                    <input
-                      id="edit-rm-nadi"
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="80"
-                      value={editForm.nadi}
-                      onChange={(e) =>
-                        ubahAngkaEdit('nadi', e.target.value, { min: 20, max: 300 })
-                      }
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label htmlFor="edit-rm-suhu">Suhu Tubuh (°C)</label>
-                    <input
-                      id="edit-rm-suhu"
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="36.5"
-                      value={editForm.suhu_tubuh}
-                      onChange={(e) =>
-                        ubahAngkaEdit('suhu_tubuh', e.target.value, {
-                          min: 25,
-                          max: 46,
-                          allowDecimal: true,
-                        })
-                      }
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label htmlFor="edit-rm-rr">Frekuensi Pernapasan (kali/menit)</label>
-                    <input
-                      id="edit-rm-rr"
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="20"
-                      value={editForm.frekuensi_napas}
-                      onChange={(e) =>
-                        ubahAngkaEdit('frekuensi_napas', e.target.value, { min: 4, max: 100 })
-                      }
-                    />
                   </div>
 
                   <div className="form-group">
@@ -1047,31 +885,6 @@ export default function DaftarRekamMedisPage() {
                       }
                     />
                   </div>
-
-                  <div className="form-group">
-                    <label htmlFor="edit-rm-spo2">Saturasi Oksigen / SpO₂ (%)</label>
-                    <input
-                      id="edit-rm-spo2"
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="98"
-                      value={editForm.spo2}
-                      onChange={(e) =>
-                        ubahAngkaEdit('spo2', e.target.value, { min: 30, max: 100 })
-                      }
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label htmlFor="edit-rm-imt">Indeks Massa Tubuh / IMT (kg/m²)</label>
-                    <input
-                      id="edit-rm-imt"
-                      type="text"
-                      readOnly
-                      className="input-readonly"
-                      value={imtEdit === '-' ? '-' : `${imtEdit} kg/m²`}
-                    />
-                  </div>
                 </div>
               </div>
 
@@ -1086,119 +899,6 @@ export default function DaftarRekamMedisPage() {
                       setEditForm((prev) => ({ ...prev, diagnosa: e.target.value }))
                     }
                   />
-                </div>
-              </div>
-
-              <div className="rm-edit-section">
-                <div className="rm-edit-section-head">
-                  <div>
-                    <h3>Pemeriksaan Fisik</h3>
-                    <p className="section-hint">Opsional — catat hasil pemeriksaan bagian tubuh</p>
-                  </div>
-                </div>
-
-                <div className="fisik-grid">
-                  <div className="form-group">
-                    <label htmlFor="edit-rm-ku">Keadaan Umum</label>
-                    <input
-                      id="edit-rm-ku"
-                      type="text"
-                      value={editForm.keadaan_umum}
-                      onChange={(e) =>
-                        setEditForm((prev) => ({ ...prev, keadaan_umum: e.target.value }))
-                      }
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label htmlFor="edit-rm-kesadaran">Kesadaran</label>
-                    <input
-                      id="edit-rm-kesadaran"
-                      type="text"
-                      value={editForm.kesadaran}
-                      onChange={(e) =>
-                        setEditForm((prev) => ({ ...prev, kesadaran: e.target.value }))
-                      }
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label htmlFor="edit-rm-kepala">Pemeriksaan Kepala</label>
-                    <input
-                      id="edit-rm-kepala"
-                      type="text"
-                      value={editForm.pemeriksaan_kepala}
-                      onChange={(e) =>
-                        setEditForm((prev) => ({ ...prev, pemeriksaan_kepala: e.target.value }))
-                      }
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label htmlFor="edit-rm-mata-tht">Pemeriksaan Mata dan THT</label>
-                    <input
-                      id="edit-rm-mata-tht"
-                      type="text"
-                      value={editForm.pemeriksaan_mata_tht}
-                      onChange={(e) =>
-                        setEditForm((prev) => ({
-                          ...prev,
-                          pemeriksaan_mata_tht: e.target.value,
-                        }))
-                      }
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label htmlFor="edit-rm-jantung">Pemeriksaan Jantung</label>
-                    <textarea
-                      id="edit-rm-jantung"
-                      rows={2}
-                      value={editForm.pemeriksaan_jantung}
-                      onChange={(e) =>
-                        setEditForm((prev) => ({ ...prev, pemeriksaan_jantung: e.target.value }))
-                      }
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label htmlFor="edit-rm-paru">Pemeriksaan Paru</label>
-                    <textarea
-                      id="edit-rm-paru"
-                      rows={2}
-                      value={editForm.pemeriksaan_paru}
-                      onChange={(e) =>
-                        setEditForm((prev) => ({ ...prev, pemeriksaan_paru: e.target.value }))
-                      }
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label htmlFor="edit-rm-abdomen">Pemeriksaan Abdomen</label>
-                    <textarea
-                      id="edit-rm-abdomen"
-                      rows={2}
-                      value={editForm.pemeriksaan_abdomen}
-                      onChange={(e) =>
-                        setEditForm((prev) => ({ ...prev, pemeriksaan_abdomen: e.target.value }))
-                      }
-                    />
-                  </div>
-
-                  <div className="form-group">
-                    <label htmlFor="edit-rm-ekstremitas">Pemeriksaan Ekstremitas</label>
-                    <textarea
-                      id="edit-rm-ekstremitas"
-                      rows={2}
-                      value={editForm.pemeriksaan_ekstremitas}
-                      onChange={(e) =>
-                        setEditForm((prev) => ({
-                          ...prev,
-                          pemeriksaan_ekstremitas: e.target.value,
-                        }))
-                      }
-                    />
-                  </div>
                 </div>
               </div>
 
@@ -1312,14 +1012,20 @@ export default function DaftarRekamMedisPage() {
                           type="number"
                           min={0}
                           step={500}
-                          placeholder="Harga"
+                          placeholder="Harga satuan"
                           value={item.harga}
                           onChange={(e) => ubahObatEdit(idx, 'harga', e.target.value)}
-                          aria-label="Harga obat"
+                          aria-label="Harga satuan obat"
                         />
-                        <span className="rm-item-subtotal">
-                          {formatRupiah(item.harga * item.jumlah)}
-                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          step={500}
+                          placeholder="Subtotal"
+                          value={item.subtotal}
+                          onChange={(e) => ubahObatEdit(idx, 'subtotal', e.target.value)}
+                          aria-label="Subtotal obat"
+                        />
                         <button
                           type="button"
                           className="btn-aksi-hapus"
