@@ -1,0 +1,243 @@
+.dash-page {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 8px 0 40px;
+}
+
+.dash-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.dash-title {
+  margin: 0 0 4px;
+  font-size: 1.55rem;
+  color: #0f172a;
+}
+
+.dash-subtitle {
+  margin: 0;
+  font-size: 0.92rem;
+  color: #64748b;
+}
+
+.dash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.dash-btn-outline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background-color: #ffffff;
+  color: #1e293b;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.dash-btn-outline:hover:not(:disabled) {
+  background-color: #f8fafc;
+}
+
+.dash-btn-solid {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 8px;
+  border: 1px solid #1f4e3d;
+  background-color: #1f4e3d;
+  color: #ffffff;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.dash-btn-solid:hover {
+  opacity: 0.94;
+}
+
+.dash-alert-error {
+  margin-bottom: 18px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background-color: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dash-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.dash-stat-card {
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 18px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.dash-stat-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background-color: #ecfdf5;
+  color: #1f4e3d;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.1rem;
+  flex-shrink: 0;
+}
+
+.dash-stat-label {
+  display: block;
+  font-size: 0.8rem;
+  color: #64748b;
+  margin-bottom: 4px;
+}
+
+.dash-stat-value {
+  font-size: 1.25rem;
+  color: #0f172a;
+}
+
+.dash-card {
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 20px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.dash-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.dash-card-title {
+  margin: 0 0 2px;
+  font-size: 1.1rem;
+  color: #0f172a;
+}
+
+.dash-card-sub {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #64748b;
+}
+
+.dash-link-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: #1f4e3d;
+  text-decoration: none;
+}
+
+.dash-link-all:hover {
+  text-decoration: underline;
+}
+
+.dash-table-wrap {
+  overflow-x: auto;
+}
+
+.dash-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+
+.dash-table th {
+  text-align: left;
+  padding: 12px 10px;
+  font-size: 0.78rem;
+  color: #64748b;
+  border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
+}
+
+.dash-table td {
+  padding: 13px 10px;
+  border-bottom: 1px solid #f1f5f9;
+  color: #1e293b;
+  vertical-align: top;
+}
+
+.dash-table-info {
+  text-align: center;
+  padding: 24px 12px;
+  color: #64748b;
+}
+
+.dash-name {
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.dash-diagnosa {
+  max-width: 340px;
+}
+
+.dash-aksi-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+.dash-aksi-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #1e293b;
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.dash-aksi-link:hover {
+  color: #1f4e3d;
+  text-decoration: underline;
+}
+
+.dash-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@media (max-width: 960px) {
+  .dash-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 540px) {
+  .dash-stats-grid {
+    grid-template-columns: 1fr;
+  }
+}

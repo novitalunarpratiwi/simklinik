@@ -1,0 +1,237 @@
+.detail-page {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 28px 24px 52px;
+  background-color: #faf9f6;
+  color: #1f2925;
+  min-height: 100vh;
+}
+
+.detail-top-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #364940;
+  font-weight: 600;
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+
+.btn-primary-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background-color: #2f5241;
+  color: #ffffff;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.btn-primary-action:hover {
+  background-color: #233e31;
+}
+
+.detail-card {
+  background-color: #ffffff;
+  border: 1px solid #e3e7e4;
+  border-radius: 12px;
+  padding: 22px 26px;
+  margin-bottom: 20px;
+}
+
+.profil-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid #eef1ef;
+  margin-bottom: 18px;
+}
+
+.rm-badge {
+  display: inline-block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #2f5241;
+  background-color: #eaf2ed;
+  padding: 4px 10px;
+  border-radius: 999px;
+  margin-bottom: 6px;
+}
+
+.pasien-nama {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.alergi-box {
+  background-color: #fdf5ee;
+  border: 1px solid #efd3bc;
+  border-radius: 10px;
+  padding: 10px 14px;
+  min-width: 210px;
+}
+
+.alergi-label {
+  display: block;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #8c4619;
+}
+
+.alergi-value {
+  font-size: 0.9rem;
+  color: #5e2c0c;
+}
+
+.biodata-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+
+.bio-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bio-label {
+  font-size: 0.78rem;
+  color: #67746e;
+}
+
+.bio-value {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #1f2925;
+}
+
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.section-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.count-pill {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #364940;
+  background-color: #f1f4f2;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.riwayat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.kunjungan-card {
+  border: 1px solid #e6eae7;
+  border-radius: 10px;
+  padding: 16px 18px;
+  background-color: #fcfcfb;
+}
+
+.kunjungan-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.tgl-periksa {
+  font-size: 0.82rem;
+  color: #5b6862;
+}
+
+.diagnosa-text {
+  margin: 4px 0 0;
+  font-size: 1.02rem;
+  font-weight: 700;
+}
+
+.biaya-box {
+  text-align: right;
+}
+
+.biaya-label {
+  display: block;
+  font-size: 0.75rem;
+  color: #67746e;
+}
+
+.biaya-nominal {
+  font-size: 1rem;
+  color: #2f5241;
+}
+
+.keluhan-text,
+.catatan-text {
+  margin: 6px 0;
+  font-size: 0.89rem;
+  color: #2f3b36;
+}
+
+.rincian-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed #dfe4e1;
+}
+
+.rincian-title {
+  margin: 0 0 6px;
+  font-size: 0.82rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #5b6862;
+}
+
+.rincian-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.86rem;
+  color: #2f3b36;
+}
+
+.muted-dash,
+.empty-state {
+  color: #67746e;
+  font-size: 0.9rem;
+}
+
+@media (max-width: 768px) {
+  .biodata-grid,
+  .rincian-grid {
+    grid-template-columns: 1fr;
+  }
+}
