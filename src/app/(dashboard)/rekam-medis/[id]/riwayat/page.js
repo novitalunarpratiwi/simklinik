@@ -411,7 +411,7 @@ export default function RiwayatKunjunganPage() {
               <h2>RINGKASAN REKAM MEDIS &amp; KUNJUNGAN PASIEN — SIMKLINIK</h2>
               <p>
                 No. RM: {tampilStrip(patient?.no_rm)} | Kunjungan {nomorKunjungan} | Tanggal:{' '}
-                {formatTanggalIndo(currentRecord.tgl_periksa)}
+                {formatTanggalIndo(currentRecord.created_at || currentRecord.tgl_periksa)}
               </p>
             </div>
 
@@ -425,7 +425,10 @@ export default function RiwayatKunjunganPage() {
                 </div>
                 <h1 className="riwayat-patient-name">{tampilStrip(patient?.nama)}</h1>
                 <p className="riwayat-patient-meta">
-                  <span>Tanggal Pemeriksaan: {formatTanggalIndo(currentRecord.tgl_periksa)}</span>
+                  <span>
+                    Tanggal Pemeriksaan:{' '}
+                    {formatTanggalIndo(currentRecord.created_at || currentRecord.tgl_periksa)}
+                  </span>
                   {patient?.nik && <span>• NIK: {tampilStrip(patient.nik)}</span>}
                   {patient?.alergi && <span>• Alergi: {tampilStrip(patient.alergi)}</span>}
                 </p>
@@ -590,7 +593,7 @@ export default function RiwayatKunjunganPage() {
                     <div className="riwayat-related-top">
                       <div className="riwayat-related-meta">
                         <i className="fa-regular fa-calendar" aria-hidden="true"></i>
-                        <span>{formatTanggalIndo(item.tgl_periksa)}</span>
+                        <span>{formatTanggalIndo(item.created_at || item.tgl_periksa)}</span>
                         <span>•</span>
                         <span>Kunjungan {visitNo}</span>
                         {isSelected && (

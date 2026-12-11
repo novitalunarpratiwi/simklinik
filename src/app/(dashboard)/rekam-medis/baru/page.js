@@ -6,6 +6,14 @@ import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import '@/styles/form.css';
 
+function getTanggalLokalHariIni() {
+  const now = new Date();
+  const tahun = now.getFullYear();
+  const bulan = String(now.getMonth() + 1).padStart(2, '0');
+  const tanggal = String(now.getDate()).padStart(2, '0');
+  return `${tahun}-${bulan}-${tanggal}`;
+}
+
 function formatRupiah(angka) {
   return new Intl.NumberFormat('id-ID', {
     style: 'currency',
@@ -124,9 +132,7 @@ function PemeriksaanBaruForm() {
   const [cariPasien, setCariPasien] = useState(null);
   const [bukaDropdownPasien, setBukaDropdownPasien] = useState(false);
 
-  const [tglPeriksa, setTglPeriksa] = useState(() =>
-    new Date().toISOString().slice(0, 10)
-  );
+  const [tglPeriksa, setTglPeriksa] = useState(() => getTanggalLokalHariIni());
   const [keluhan, setKeluhan] = useState('');
   const [diagnosa, setDiagnosa] = useState('');
   const [catatanDokter, setCatatanDokter] = useState('');
@@ -387,7 +393,7 @@ function PemeriksaanBaruForm() {
 
     const { error: errRekam } = await insertMedicalRecordSafe({
       patient_id: Number(patientId),
-      tgl_periksa: normalisasiTeksOpsional(tglPeriksa) || new Date().toISOString().slice(0, 10),
+      tgl_periksa: normalisasiTeksOpsional(tglPeriksa) || getTanggalLokalHariIni(),
       keluhan: normalisasiTeksOpsional(keluhan) || '-',
       diagnosa: diagnosaFinal,
       total_biaya: grandTotal,

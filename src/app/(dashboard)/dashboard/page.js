@@ -22,6 +22,25 @@ function formatRupiah(angka) {
   }).format(Number(angka || 0));
 }
 
+function getKeyTanggalLokal(tgl) {
+  if (!tgl) return '';
+  const str = String(tgl).trim();
+
+  // Jika format tanggal murni YYYY-MM-DD (mis. tgl_periksa), pakai langsung tanpa geser zona waktu
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    return str;
+  }
+
+  // Jika timestamp lengkap (created_at UTC), konversi ke tanggal lokal browser (WIB)
+  const d = new Date(str);
+  if (Number.isNaN(d.getTime())) return str.slice(0, 10);
+
+  const tahun = d.getFullYear();
+  const bulan = String(d.getMonth() + 1).padStart(2, '0');
+  const hari = String(d.getDate()).padStart(2, '0');
+  return `${tahun}-${bulan}-${hari}`;
+}
+
 export default function DashboardPage() {
   const [totalPasien, setTotalPasien] = useState(0);
   const [totalKunjungan, setTotalKunjungan] = useState(0);
@@ -60,14 +79,14 @@ export default function DashboardPage() {
       daftarPasien.map((p) => [String(p.id), p])
     );
 
-    const hariIniStr = new Date().toISOString().slice(0, 10);
+    const hariIniStr = getKeyTanggalLokal(new Date());
     let hitungHariIni = 0;
     let akumulasiBiaya = 0;
 
     for (const rm of daftarRm) {
       akumulasiBiaya += Number(rm.total_biaya || 0);
       const rawTgl = rm.created_at || rm.tgl_periksa || rm.tanggal;
-      if (rawTgl && String(rawTgl).slice(0, 10) === hariIniStr) {
+      if (getKeyTanggalLokal(rawTgl) === hariIniStr) {
         hitungHariIni += 1;
       }
     }
