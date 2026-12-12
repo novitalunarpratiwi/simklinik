@@ -312,7 +312,8 @@ export default function LaporanPage() {
     let totalBiayaLain = 0;
     let totalQtyObat = 0;
 
-    const mapObat = new Map();
+    const jenisObatSet = new Set();
+    const daftarObatPerPasien = [];
     const kunjunganPerPasien = new Map();
 
     recordsTersaring.forEach((r) => {
@@ -327,29 +328,25 @@ export default function LaporanPage() {
       totalObatRupiah += Number(r.rincian.totalObat || 0);
       totalBiayaLain += Number(r.rincian.biayaLain || 0);
 
-      r.rincian.medicines.forEach((m) => {
-        totalQtyObat += Number(m.jumlah || 0);
-        const key = m.nama.trim().toLowerCase();
-        const existing = mapObat.get(key) || {
-          nama: m.nama.trim(),
-          jumlah: 0,
-          frekuensi: 0,
-          subtotal: 0,
-          hargaTerakhir: Number(m.harga || 0),
-        };
-        existing.jumlah += Number(m.jumlah || 0);
-        existing.frekuensi += 1;
-        existing.subtotal += Number(m.subtotal || 0);
-        if (Number(m.harga || 0) > 0) {
-          existing.hargaTerakhir = Number(m.harga || 0);
-        }
-        mapObat.set(key, existing);
+      r.rincian.medicines.forEach((m, idxObat) => {
+        const qty = Number(m.jumlah || 0);
+        const subtotal = Number(m.subtotal || 0);
+        totalQtyObat += qty;
+        jenisObatSet.add(m.nama.trim().toLowerCase());
+
+        daftarObatPerPasien.push({
+          key: `${r.id}-${idxObat}`,
+          tanggal: r.created_at || r.tgl_periksa || r.tanggal,
+          tglKey: r.tglKey,
+          noRm: r.patient?.no_rm || '-',
+          namaPasien: r.patient?.nama || '-',
+          diagnosa: r.rincian.diagnosaInti || '-',
+          namaObat: m.nama.trim(),
+          jumlah: qty,
+          subtotal,
+        });
       });
     });
-
-    const daftarObat = Array.from(mapObat.values()).sort(
-      (a, b) => b.subtotal - a.subtotal || b.jumlah - a.jumlah
-    );
 
     const daftarPasienLaporan = patients.map((p) => {
       const jmlKunjungan = kunjunganPerPasien.get(String(p.id)) || 0;
@@ -372,8 +369,8 @@ export default function LaporanPage() {
       totalObatRupiah,
       totalBiayaLain,
       totalQtyObat,
-      jenisObatUnik: daftarObat.length,
-      daftarObat,
+      jenisObatUnik: jenisObatSet.size,
+      daftarObatPerPasien,
       daftarPasienLaporan,
       pasienTerlayaniPeriode,
     };
@@ -458,22 +455,30 @@ export default function LaporanPage() {
     });
 
     lines.push([]);
-    lines.push(['LAPORAN PEMAKAIAN OBAT'].map(escapeCsvCell).join(','));
+    lines.push(['LAPORAN PEMAKAIAN OBAT PER PASIEN'].map(escapeCsvCell).join(','));
     lines.push(
       [
+        'Tanggal',
+        'No. RM',
+        'Nama Pasien',
         'Nama Obat',
-        'Total Unit Keluar',
-        'Frekuensi Resep',
-        'Harga Satuan Acuan (Rp)',
-        'Total Nilai Obat (Rp)',
+        'Jumlah (Unit)',
+        'Total Harga Obat (Rp)',
       ]
         .map(escapeCsvCell)
         .join(',')
     );
 
-    ringkasan.daftarObat.forEach((o) => {
+    ringkasan.daftarObatPerPasien.forEach((item) => {
       lines.push(
-        [o.nama, o.jumlah, o.frekuensi, o.hargaTerakhir, o.subtotal]
+        [
+          item.tglKey || formatTanggal(item.tanggal),
+          item.noRm,
+          item.namaPasien,
+          item.namaObat,
+          item.jumlah,
+          item.subtotal,
+        ]
           .map(escapeCsvCell)
           .join(',')
       );
@@ -691,7 +696,7 @@ export default function LaporanPage() {
           onClick={() => setActiveTab('obat')}
         >
           <i className="fa-solid fa-capsules" aria-hidden="true"></i>
-          <span>Laporan Obat ({ringkasan.daftarObat.length})</span>
+          <span>Laporan Obat ({ringkasan.daftarObatPerPasien.length})</span>
         </button>
         <button
           type="button"
@@ -789,15 +794,15 @@ export default function LaporanPage() {
         </div>
       </section>
 
-      {/* Bagian 2: Laporan Pemakaian Obat */}
+      {/* Bagian 2: Laporan Pemakaian Obat Per Pasien */}
       <section
         className={`lap-section-card ${activeTab !== 'obat' ? 'lap-hidden-screen' : ''}`}
       >
         <div className="lap-section-head">
           <div>
-            <h2 className="lap-section-title">Laporan Pemakaian Obat</h2>
+            <h2 className="lap-section-title">Laporan Pemakaian Obat Per Pasien</h2>
             <p className="lap-section-desc">
-              Akumulasi jumlah unit keluar, frekuensi resep, dan nilai obat berdasarkan resep kunjungan
+              Rincian resep obat yang diberikan kepada masing-masing pasien per kunjungan
             </p>
           </div>
           <span className="lap-badge">{ringkasan.totalQtyObat} Total Unit</span>
@@ -807,12 +812,12 @@ export default function LaporanPage() {
           <table className="lap-table">
             <thead>
               <tr>
-                <th>NO</th>
-                <th>NAMA OBAT / ATURAN PAKAI</th>
-                <th className="text-right">UNIT KELUAR</th>
-                <th className="text-right">FREKUENSI RESEP</th>
-                <th className="text-right">HARGA SATUAN</th>
-                <th className="text-right">TOTAL NILAI OBAT</th>
+                <th>TANGGAL</th>
+                <th>NO. RM</th>
+                <th>NAMA PASIEN</th>
+                <th>NAMA OBAT</th>
+                <th className="text-right">JUMLAH</th>
+                <th className="text-right">TOTAL HARGA OBAT</th>
               </tr>
             </thead>
             <tbody>
@@ -822,39 +827,36 @@ export default function LaporanPage() {
                     Memuat laporan pemakaian obat...
                   </td>
                 </tr>
-              ) : ringkasan.daftarObat.length === 0 ? (
+              ) : ringkasan.daftarObatPerPasien.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="lap-table-empty">
                     Belum ada pemakaian obat pada periode yang dipilih.
                   </td>
                 </tr>
               ) : (
-                ringkasan.daftarObat.map((obat, idx) => (
-                  <tr key={`${obat.nama}-${idx}`}>
-                    <td className="lap-mono">{idx + 1}</td>
-                    <td className="lap-strong">{obat.nama}</td>
-                    <td className="lap-mono text-right">{obat.jumlah}</td>
-                    <td className="lap-mono text-right">{obat.frekuensi}x</td>
-                    <td className="lap-mono text-right">
-                      {formatRupiah(obat.hargaTerakhir)}
-                    </td>
+                ringkasan.daftarObatPerPasien.map((item) => (
+                  <tr key={item.key}>
+                    <td className="lap-mono">{formatTanggal(item.tanggal)}</td>
+                    <td className="lap-mono">{item.noRm}</td>
+                    <td className="lap-strong">{item.namaPasien}</td>
+                    <td className="lap-strong">{item.namaObat}</td>
+                    <td className="lap-mono text-right">{item.jumlah} Unit</td>
                     <td className="lap-mono text-right lap-strong">
-                      {formatRupiah(obat.subtotal)}
+                      {formatRupiah(item.subtotal)}
                     </td>
                   </tr>
                 ))
               )}
             </tbody>
-            {!loading && ringkasan.daftarObat.length > 0 && (
+            {!loading && ringkasan.daftarObatPerPasien.length > 0 && (
               <tfoot>
                 <tr>
-                  <td colSpan={2} className="text-right lap-strong">
+                  <td colSpan={4} className="text-right lap-strong">
                     TOTAL PEMAKAIAN OBAT
                   </td>
                   <td className="lap-mono text-right lap-strong">
                     {ringkasan.totalQtyObat} Unit
                   </td>
-                  <td colSpan={2}></td>
                   <td className="lap-mono text-right lap-strong">
                     {formatRupiah(ringkasan.totalObatRupiah)}
                   </td>

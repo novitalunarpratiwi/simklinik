@@ -268,7 +268,7 @@ function PemeriksaanBaruForm() {
   function tambahObat() {
     setManualMedicines((prev) => [
       ...prev,
-      { nama: '', jumlah: 1, harga: 0, subtotal: 0 },
+      { nama: '', jumlah: 1, subtotal: 0 },
     ]);
   }
 
@@ -281,11 +281,6 @@ function PemeriksaanBaruForm() {
           const bersih = bersihkanInputAngka(value, { maxLength: 5 });
           if (bersih === null) return item;
           return { ...item, jumlah: bersih === '' ? '' : Math.max(1, Number(bersih) || 1) };
-        }
-        if (field === 'harga') {
-          const bersih = bersihkanInputAngka(value, { maxLength: 12 });
-          if (bersih === null) return item;
-          return { ...item, harga: bersih === '' ? '' : Math.max(0, Number(bersih) || 0) };
         }
         if (field === 'subtotal') {
           const bersih = bersihkanInputAngka(value, { maxLength: 12 });
@@ -310,7 +305,7 @@ function PemeriksaanBaruForm() {
     [manualTreatments]
   );
 
-  // Subtotal Obat menjumlahkan kolom subtotal manual tiap baris obat secara otomatis
+  // Subtotal Obat menjumlahkan kolom harga/subtotal tiap baris obat secara otomatis
   const totalObat = useMemo(
     () =>
       manualMedicines.reduce(
@@ -366,9 +361,9 @@ function PemeriksaanBaruForm() {
           validMedicines
             .map(
               (m) =>
-                `${m.nama.trim()} (${Number(m.jumlah || 1)}x @ ${formatRupiah(
-                  Number(m.harga || 0)
-                )} = ${formatRupiah(Number(m.subtotal || 0))})`
+                `${m.nama.trim()} (${Number(m.jumlah || 1)}x = ${formatRupiah(
+                  Number(m.subtotal || 0)
+                )})`
             )
             .join(', ')
         : '';
@@ -760,7 +755,7 @@ function PemeriksaanBaruForm() {
             )}
           </div>
 
-          {/* 7. Resep Obat (Harga Satuan & Subtotal diisi manual, Subtotal Obat menjumlah otomatis) */}
+          {/* 7. Resep Obat (Satu kolom Harga / Subtotal Obat) */}
           <div className="sub-section pemeriksaan-section">
             <div className="sub-section-head">
               <h3>Resep Obat</h3>
@@ -779,7 +774,11 @@ function PemeriksaanBaruForm() {
             ) : (
               <div className="dynamic-list">
                 {manualMedicines.map((item, idx) => (
-                  <div key={idx} className="manual-row item-card-row">
+                  <div
+                    key={idx}
+                    className="manual-row item-card-row"
+                    style={{ gridTemplateColumns: '1fr 90px 150px 40px' }}
+                  >
                     <div className="item-col-nama">
                       <span className="item-field-label">Nama Obat &amp; Aturan Pakai</span>
                       <input
@@ -800,28 +799,16 @@ function PemeriksaanBaruForm() {
                         aria-label="Jumlah obat"
                       />
                     </div>
-                    <div className="item-col-harga">
-                      <span className="item-field-label">Harga Satuan</span>
-                      <input
-                        type="number"
-                        min={0}
-                        step={500}
-                        placeholder="Harga satuan (Rp)"
-                        value={item.harga}
-                        onChange={(e) => ubahObat(idx, 'harga', e.target.value)}
-                        aria-label="Harga satuan obat"
-                      />
-                    </div>
                     <div className="item-col-subtotal">
-                      <span className="item-field-label">Subtotal</span>
+                      <span className="item-field-label">Harga / Subtotal</span>
                       <input
                         type="number"
                         min={0}
                         step={500}
-                        placeholder="Subtotal (Rp)"
+                        placeholder="Harga obat (Rp)"
                         value={item.subtotal}
                         onChange={(e) => ubahObat(idx, 'subtotal', e.target.value)}
-                        aria-label="Subtotal obat"
+                        aria-label="Harga subtotal obat"
                       />
                     </div>
                     <div className="item-col-aksi">

@@ -58,6 +58,7 @@ function hitungUmur(val) {
 
 export default function DataPasienPage() {
   const [patients, setPatients] = useState([]);
+  const [latestRecordMap, setLatestRecordMap] = useState({});
   const [keyword, setKeyword] = useState('');
   const [tglDari, setTglDari] = useState('');
   const [tglSampai, setTglSampai] = useState('');
@@ -84,16 +85,32 @@ export default function DataPasienPage() {
     setLoading(true);
     setErrorMsg('');
 
-    const { data, error } = await supabase
-      .from('patients')
-      .select('*')
-      .order('id', { ascending: false });
+    const [resPatients, resRecords] = await Promise.all([
+      supabase
+        .from('patients')
+        .select('*')
+        .order('id', { ascending: false }),
+      supabase
+        .from('medical_records')
+        .select('id, patient_id')
+        .order('id', { ascending: false }),
+    ]);
 
-    if (error) {
-      setErrorMsg(`Gagal memuat data pasien: ${error.message}`);
+    if (resPatients.error) {
+      setErrorMsg(`Gagal memuat data pasien: ${resPatients.error.message}`);
       setPatients([]);
+      setLatestRecordMap({});
     } else {
-      setPatients(Array.isArray(data) ? data : []);
+      setPatients(Array.isArray(resPatients.data) ? resPatients.data : []);
+
+      const mapTerbaru = {};
+      (resRecords.data || []).forEach((rec) => {
+        const pid = String(rec.patient_id || '');
+        if (pid && !mapTerbaru[pid]) {
+          mapTerbaru[pid] = rec.id;
+        }
+      });
+      setLatestRecordMap(mapTerbaru);
     }
 
     setLoading(false);
@@ -232,6 +249,9 @@ export default function DataPasienPage() {
 
   const tglLahirDetail = ambilTanggalLahir(detailPatient);
   const umurDetail = hitungUmur(tglLahirDetail);
+  const latestRecordDetailId = detailPatient
+    ? latestRecordMap[String(detailPatient.id)]
+    : null;
 
   return (
     <main className="pasien-page">
@@ -362,59 +382,81 @@ export default function DataPasienPage() {
                   </td>
                 </tr>
               ) : (
-                filtered.map((p) => (
-                  <tr key={p.id}>
-                    <td className="mono-cell">{p.no_rm || '-'}</td>
-                    <td className="name-cell">
-                      <button
-                        type="button"
-                        onClick={() => setDetailPatient(p)}
-                        className="btn-link-nama"
-                        title="Lihat biodata lengkap pasien"
-                      >
-                        {p.nama || '-'}
-                      </button>
-                    </td>
-                    <td className="mono-cell">{p.nik || '-'}</td>
-                    <td>{p.jenis_kelamin || p.jk || '-'}</td>
-                    <td>{p.gol_darah || p.golongan_darah || '-'}</td>
-                    <td>{p.alergi || 'Tidak ada'}</td>
-                    <td className="aksi-cell">
-                      <button
-                        type="button"
-                        onClick={() => setDetailPatient(p)}
-                        className="btn-aksi-detail"
-                      >
-                        <i className="fa-solid fa-id-card" aria-hidden="true"></i>
-                        <span>Biodata</span>
-                      </button>
-                      <Link
-                        href={`/rekam-medis/baru?patientId=${p.id}`}
-                        className="link-periksa"
-                      >
-                        <i className="fa-solid fa-plus" aria-hidden="true"></i>
-                        <span>Periksa</span>
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => bukaEdit(p)}
-                        className="btn-aksi-edit"
-                      >
-                        <i className="fa-solid fa-pen-to-square" aria-hidden="true"></i>
-                        <span>Edit</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleHapus(p)}
-                        disabled={deletingId === p.id}
-                        className="btn-aksi-hapus"
-                      >
-                        <i className="fa-solid fa-trash" aria-hidden="true"></i>
-                        <span>{deletingId === p.id ? 'Menghapus...' : 'Hapus'}</span>
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                filtered.map((p) => {
+                  const latestRecordId = latestRecordMap[String(p.id)];
+                  return (
+                    <tr key={p.id}>
+                      <td className="mono-cell">{p.no_rm || '-'}</td>
+                      <td className="name-cell">
+                        <button
+                          type="button"
+                          onClick={() => setDetailPatient(p)}
+                          className="btn-link-nama"
+                          title="Lihat biodata lengkap pasien"
+                        >
+                          {p.nama || '-'}
+                        </button>
+                      </td>
+                      <td className="mono-cell">{p.nik || '-'}</td>
+                      <td>{p.jenis_kelamin || p.jk || '-'}</td>
+                      <td>{p.gol_darah || p.golongan_darah || '-'}</td>
+                      <td>{p.alergi || 'Tidak ada'}</td>
+                      <td className="aksi-cell">
+                        <button
+                          type="button"
+                          onClick={() => setDetailPatient(p)}
+                          className="btn-aksi-detail"
+                        >
+                          <i className="fa-solid fa-id-card" aria-hidden="true"></i>
+                          <span>Biodata</span>
+                        </button>
+                        {latestRecordId ? (
+                          <Link
+                            href={`/rekam-medis/${latestRecordId}/riwayat`}
+                            className="link-detail"
+                            title="Lihat riwayat pemeriksaan pasien"
+                          >
+                            <i className="fa-regular fa-folder-open" aria-hidden="true"></i>
+                            <span>Riwayat</span>
+                          </Link>
+                        ) : (
+                          <span
+                            className="link-detail"
+                            style={{ opacity: 0.45, pointerEvents: 'none' }}
+                            title="Belum ada riwayat pemeriksaan"
+                          >
+                            <i className="fa-regular fa-folder-open" aria-hidden="true"></i>
+                            <span>Riwayat</span>
+                          </span>
+                        )}
+                        <Link
+                          href={`/rekam-medis/baru?patientId=${p.id}`}
+                          className="link-periksa"
+                        >
+                          <i className="fa-solid fa-plus" aria-hidden="true"></i>
+                          <span>Periksa</span>
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => bukaEdit(p)}
+                          className="btn-aksi-edit"
+                        >
+                          <i className="fa-solid fa-pen-to-square" aria-hidden="true"></i>
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleHapus(p)}
+                          disabled={deletingId === p.id}
+                          className="btn-aksi-hapus"
+                        >
+                          <i className="fa-solid fa-trash" aria-hidden="true"></i>
+                          <span>{deletingId === p.id ? 'Menghapus...' : 'Hapus'}</span>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -521,6 +563,16 @@ export default function DataPasienPage() {
             </div>
 
             <div className="pasien-modal-footer">
+              {latestRecordDetailId && (
+                <Link
+                  href={`/rekam-medis/${latestRecordDetailId}/riwayat`}
+                  className="btn-outline"
+                  onClick={() => setDetailPatient(null)}
+                >
+                  <i className="fa-regular fa-folder-open" aria-hidden="true"></i>
+                  <span>Riwayat Kunjungan</span>
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={() => bukaEdit(detailPatient)}

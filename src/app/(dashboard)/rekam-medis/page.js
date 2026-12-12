@@ -68,7 +68,7 @@ function normalisasiTeksOpsional(val) {
 function parseListItem(partText, tipe = 'tindakan') {
   const clean = String(partText || '').trim();
 
-  // Format baru: Nama (5x @ Rp 3.000 = Rp 15.000)
+  // Format lama dengan harga satuan & subtotal: Nama (5x @ Rp 3.000 = Rp 15.000)
   const fullMatch = clean.match(/^(.*?)\s*\((\d+)x\s*@\s*([^=]+?)\s*=\s*([^\)]+)\)\s*$/i);
   if (fullMatch) {
     return {
@@ -79,7 +79,7 @@ function parseListItem(partText, tipe = 'tindakan') {
     };
   }
 
-  // Format sebelumnya: Nama (5x = Rp 15.000)
+  // Format ringkas: Nama (5x = Rp 15.000)
   const manualMatch = clean.match(/^(.*?)\s*\((\d+)x\s*=\s*([^\)]+)\)\s*$/i);
   if (manualMatch) {
     const val = parseAngkaRupiah(manualMatch[3]);
@@ -420,7 +420,7 @@ export default function DaftarRekamMedisPage() {
   }
 
   function tambahObatEdit() {
-    setEditMedicines((prev) => [...prev, { nama: '', jumlah: 1, harga: 0, subtotal: 0 }]);
+    setEditMedicines((prev) => [...prev, { nama: '', jumlah: 1, subtotal: 0 }]);
   }
 
   function ubahObatEdit(index, field, value) {
@@ -429,7 +429,6 @@ export default function DaftarRekamMedisPage() {
         if (idx !== index) return item;
         if (field === 'nama') return { ...item, nama: value };
         if (field === 'jumlah') return { ...item, jumlah: Math.max(1, Number(value) || 1) };
-        if (field === 'harga') return { ...item, harga: Math.max(0, Number(value) || 0) };
         if (field === 'subtotal') return { ...item, subtotal: Math.max(0, Number(value) || 0) };
         return item;
       })
@@ -502,9 +501,9 @@ export default function DaftarRekamMedisPage() {
           validMedicines
             .map(
               (m) =>
-                `${m.nama.trim()} (${Number(m.jumlah || 1)}x @ ${formatRupiah(
-                  Number(m.harga || 0)
-                )} = ${formatRupiah(Number(m.subtotal || 0))})`
+                `${m.nama.trim()} (${Number(m.jumlah || 1)}x = ${formatRupiah(
+                  Number(m.subtotal || 0)
+                )})`
             )
             .join(', ')
         : '';
@@ -993,7 +992,11 @@ export default function DaftarRekamMedisPage() {
                 ) : (
                   <div className="rm-item-list">
                     {editMedicines.map((item, idx) => (
-                      <div key={idx} className="rm-item-row">
+                      <div
+                        key={idx}
+                        className="rm-item-row"
+                        style={{ gridTemplateColumns: '1fr 80px 150px 36px' }}
+                      >
                         <input
                           type="text"
                           placeholder="Nama obat & aturan pakai"
@@ -1012,19 +1015,10 @@ export default function DaftarRekamMedisPage() {
                           type="number"
                           min={0}
                           step={500}
-                          placeholder="Harga satuan"
-                          value={item.harga}
-                          onChange={(e) => ubahObatEdit(idx, 'harga', e.target.value)}
-                          aria-label="Harga satuan obat"
-                        />
-                        <input
-                          type="number"
-                          min={0}
-                          step={500}
-                          placeholder="Subtotal"
+                          placeholder="Harga / Subtotal"
                           value={item.subtotal}
                           onChange={(e) => ubahObatEdit(idx, 'subtotal', e.target.value)}
-                          aria-label="Subtotal obat"
+                          aria-label="Harga subtotal obat"
                         />
                         <button
                           type="button"
