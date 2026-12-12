@@ -816,7 +816,7 @@ export default function LaporanPage() {
                 <th>NO. RM</th>
                 <th>NAMA PASIEN</th>
                 <th>NAMA OBAT</th>
-                <th className="text-right">JUMLAH</th>
+                <th className="text-right">HARI</th>
                 <th className="text-right">TOTAL HARGA OBAT</th>
               </tr>
             </thead>
@@ -840,7 +840,7 @@ export default function LaporanPage() {
                     <td className="lap-mono">{item.noRm}</td>
                     <td className="lap-strong">{item.namaPasien}</td>
                     <td className="lap-strong">{item.namaObat}</td>
-                    <td className="lap-mono text-right">{item.jumlah} Unit</td>
+                    <td className="lap-mono text-right">{item.jumlah} Hari</td>
                     <td className="lap-mono text-right lap-strong">
                       {formatRupiah(item.subtotal)}
                     </td>

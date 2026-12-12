@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
+import { formatUkuranFile } from '@/lib/imageCompressor';
 import '@/styles/form.css';
 
 function formatRupiah(angka) {
@@ -197,6 +198,8 @@ function ekstrakDataTerstruktur(record) {
               ttvParsed.tb = trimmed.replace(/^tb\s*:\s*/i, '').replace(/\s*cm$/i, '').trim();
             } else if (/^bb\s*:/i.test(trimmed)) {
               ttvParsed.bb = trimmed.replace(/^bb\s*:\s*/i, '').replace(/\s*kg$/i, '').trim();
+            } else if (/^suhu\s*:/i.test(trimmed)) {
+              ttvParsed.suhu = trimmed.replace(/^suhu\s*:\s*/i, '').replace(/\s*°?c$/i, '').trim();
             }
           });
         } else if (/^tindakan\s*:/i.test(seg)) {
@@ -230,6 +233,7 @@ function ekstrakDataTerstruktur(record) {
 
   const tbNum = parseAngkaPositif(record?.tinggi_badan ?? ttvParsed.tb);
   const bbNum = parseAngkaPositif(record?.berat_badan ?? ttvParsed.bb);
+  const suhuNum = parseAngkaPositif(record?.suhu_tubuh ?? ttvParsed.suhu);
 
   const totalTindakanHitung = tindakanParsed.reduce(
     (acc, item) => acc + Number(item.subtotal || 0),
@@ -263,6 +267,7 @@ function ekstrakDataTerstruktur(record) {
       tekananDarah,
       tinggiBadan: tbNum ? `${tbNum} cm` : '-',
       beratBadan: bbNum ? `${bbNum} kg` : '-',
+      suhuTubuh: suhuNum ? `${suhuNum} °C` : '-',
     },
     tindakanList: tindakanParsed,
     obatList: obatParsed,
@@ -281,28 +286,50 @@ export default function RiwayatKunjunganPage() {
   const [currentRecord, setCurrentRecord] = useState(null);
   const [patient, setPatient] = useState(null);
   const [relatedRecords, setRelatedRecords] = useState([]);
+  const [fotoList, setFotoList] = useState([]);
+  const [deletingFotoId, setDeletingFotoId] = useState(null);
 
   const muatRiwayat = useCallback(async () => {
     if (!recordId) return;
     setLoading(true);
     setErrorMsg('');
 
-    const { data: recData, error: recError } = await supabase
-      .from('medical_records')
-      .select('*')
-      .eq('id', recordId)
-      .single();
+    const [{ data: recData, error: recError }, { data: fotoData }] = await Promise.all([
+      supabase
+        .from('medical_records')
+        .select('*')
+        .eq('id', recordId)
+        .single(),
+      supabase
+        .from('pemeriksaan_foto')
+        .select('*')
+        .eq('pemeriksaan_id', recordId)
+        .order('id', { ascending: true }),
+    ]);
 
     if (recError || !recData) {
       setErrorMsg(recError?.message || 'Data kunjungan tidak ditemukan.');
       setCurrentRecord(null);
       setPatient(null);
       setRelatedRecords([]);
+      setFotoList([]);
       setLoading(false);
       return;
     }
 
     setCurrentRecord(recData);
+
+    // Bangun URL publik storage untuk setiap foto
+    const mappedFotos = (Array.isArray(fotoData) ? fotoData : []).map((f) => {
+      const { data: pubData } = supabase.storage
+        .from('pemeriksaan-foto')
+        .getPublicUrl(f.path_file);
+      return {
+        ...f,
+        publicUrl: pubData?.publicUrl || '',
+      };
+    });
+    setFotoList(mappedFotos);
 
     const pid = recData.patient_id;
     if (pid) {
@@ -330,6 +357,35 @@ export default function RiwayatKunjunganPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     muatRiwayat();
   }, [muatRiwayat]);
+
+  async function handleHapusFoto(foto) {
+    const yakin = window.confirm(
+      `Hapus foto "${foto.nama_file}" dari dokumentasi pemeriksaan ini?`
+    );
+    if (!yakin) return;
+
+    setDeletingFotoId(foto.id);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+
+      const res = await fetch(`/api/rekam-medis/foto/${foto.id}`, {
+        method: 'DELETE',
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      });
+      const json = await res.json();
+
+      if (!res.ok) {
+        alert(json?.error || 'Gagal menghapus foto.');
+      } else {
+        setFotoList((prev) => prev.filter((item) => item.id !== foto.id));
+      }
+    } catch (err) {
+      alert(err?.message || 'Gagal menghapus foto.');
+    } finally {
+      setDeletingFotoId(null);
+    }
+  }
 
   const nomorKunjungan = useMemo(() => {
     if (!currentRecord) return '-';
@@ -448,10 +504,10 @@ export default function RiwayatKunjunganPage() {
               <p className="riwayat-block-text">{tampilStrip(currentRecord.keluhan)}</p>
             </div>
 
-            {/* Tanda-Tanda Vital dan Antropometri */}
+            {/* Tanda-Tanda Vital dan Antropometri (Termasuk Suhu Tubuh) */}
             <div className="riwayat-block">
               <h2 className="riwayat-block-title">Tanda-Tanda Vital dan Antropometri</h2>
-              <div className="riwayat-ttv-grid">
+              <div className="riwayat-ttv-grid riwayat-ttv-grid-4">
                 <div className="riwayat-kv-item">
                   <span className="riwayat-kv-label">Tekanan Darah</span>
                   <strong className="riwayat-kv-value">{detailTerstruktur.ttv.tekananDarah}</strong>
@@ -464,7 +520,59 @@ export default function RiwayatKunjunganPage() {
                   <span className="riwayat-kv-label">Berat Badan (BB)</span>
                   <strong className="riwayat-kv-value">{detailTerstruktur.ttv.beratBadan}</strong>
                 </div>
+                <div className="riwayat-kv-item">
+                  <span className="riwayat-kv-label">Suhu Tubuh</span>
+                  <strong className="riwayat-kv-value">{detailTerstruktur.ttv.suhuTubuh}</strong>
+                </div>
               </div>
+            </div>
+
+            {/* BARU: Dokumentasi Foto Pemeriksaan */}
+            <div className="riwayat-block">
+              <h2 className="riwayat-block-title">Dokumentasi Foto Pemeriksaan</h2>
+              {fotoList.length === 0 ? (
+                <p className="riwayat-empty-dash">-</p>
+              ) : (
+                <div className="riwayat-foto-grid">
+                  {fotoList.map((foto) => (
+                    <div key={foto.id} className="riwayat-foto-card">
+                      <a
+                        href={foto.publicUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="riwayat-foto-link"
+                        title="Klik untuk memperbesar foto"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={foto.publicUrl}
+                          alt={foto.nama_file}
+                          className="riwayat-foto-img"
+                        />
+                      </a>
+                      <div className="riwayat-foto-caption">
+                        <div className="riwayat-foto-info">
+                          <span className="riwayat-foto-nama" title={foto.nama_file}>
+                            {foto.nama_file}
+                          </span>
+                          <span className="riwayat-foto-ukuran">
+                            {formatUkuranFile(foto.ukuran_file)}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-aksi-hapus no-print"
+                          disabled={deletingFotoId === foto.id}
+                          onClick={() => handleHapusFoto(foto)}
+                          title="Hapus foto pemeriksaan"
+                        >
+                          <i className="fa-solid fa-trash" aria-hidden="true"></i>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Diagnosis */}
@@ -533,7 +641,6 @@ export default function RiwayatKunjunganPage() {
                         <th>Dosis</th>
                         <th className="text-center">Jumlah</th>
                         <th>Aturan Pakai</th>
-                        <th className="text-right">Harga Satuan</th>
                         <th className="text-right">Subtotal Obat</th>
                       </tr>
                     </thead>
@@ -544,7 +651,6 @@ export default function RiwayatKunjunganPage() {
                           <td>{tampilStrip(item.dosis)}</td>
                           <td className="text-center">{item.jumlah ?? '-'}</td>
                           <td>{tampilStrip(item.aturanPakai)}</td>
-                          <td className="text-right">{formatRupiah(item.hargaSatuan)}</td>
                           <td className="text-right">{formatRupiah(item.subtotal)}</td>
                         </tr>
                       ))}

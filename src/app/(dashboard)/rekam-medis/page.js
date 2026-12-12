@@ -1,9 +1,15 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
+import {
+  formatUkuranFile,
+  kompresFotoPemeriksaan,
+  MAX_PHOTOS_PER_EXAM,
+} from '@/lib/imageCompressor';
 import '@/styles/pasien.css';
+import '@/styles/form.css';
 
 function formatTanggal(tgl) {
   if (!tgl) return '-';
@@ -27,7 +33,7 @@ function parseAngkaRupiah(str) {
   return Number(digits || 0);
 }
 
-function parseAngkaPositif(val) {
+function parseAngkaPositif(val, min = 0.0001, max = 999999999) {
   if (val === null || val === undefined) return null;
   const str = String(val).trim();
   if (!str || str === '-') return null;
@@ -35,24 +41,27 @@ function parseAngkaPositif(val) {
   if (!cleaned) return null;
   const num = Number(cleaned[0]);
   if (!Number.isFinite(num) || num <= 0) return null;
+  if (num < min || num > max) return null;
   return num;
 }
 
-function bersihkanInputAngka(raw, { min = 0, max = 999999999, allowDecimal = false } = {}) {
-  const str = String(raw ?? '').trim();
-  if (str === '' || str === '-') return '';
-  const normalized = allowDecimal ? str.replace(',', '.') : str;
-  if (!/^\d*\.?\d*$/.test(normalized)) return null;
-  const num = Number(normalized);
-  if (Number.isNaN(num)) return null;
-  if (num < min) return String(min);
-  if (num > max) return String(max);
-  return normalized;
+function bersihkanInputAngka(raw, { maxLength = 8, allowDecimal = false } = {}) {
+  const str = String(raw ?? '');
+  if (str === '' || str.trim() === '-') return str.trim();
+
+  const normalized = allowDecimal ? str.replace(',', '.') : str.replace(/[^\d]/g, '');
+  if (allowDecimal) {
+    if (!/^\d*\.?\d*$/.test(normalized)) return null;
+  } else if (!/^\d*$/.test(normalized)) {
+    return null;
+  }
+
+  return normalized.slice(0, maxLength);
 }
 
 function formatTekananDarah(sistolik, diastolik) {
-  const sis = parseAngkaPositif(sistolik);
-  const dia = parseAngkaPositif(diastolik);
+  const sis = parseAngkaPositif(sistolik, 1, 400);
+  const dia = parseAngkaPositif(diastolik, 1, 300);
   if (!sis && !dia) return '-';
   if (sis && dia) return `${Math.round(sis)}/${Math.round(dia)} mmHg`;
   if (sis) return `Sistolik ${Math.round(sis)} mmHg (Diastolik -)`;
@@ -68,7 +77,6 @@ function normalisasiTeksOpsional(val) {
 function parseListItem(partText, tipe = 'tindakan') {
   const clean = String(partText || '').trim();
 
-  // Format lama dengan harga satuan & subtotal: Nama (5x @ Rp 3.000 = Rp 15.000)
   const fullMatch = clean.match(/^(.*?)\s*\((\d+)x\s*@\s*([^=]+?)\s*=\s*([^\)]+)\)\s*$/i);
   if (fullMatch) {
     return {
@@ -79,7 +87,6 @@ function parseListItem(partText, tipe = 'tindakan') {
     };
   }
 
-  // Format ringkas: Nama (5x = Rp 15.000)
   const manualMatch = clean.match(/^(.*?)\s*\((\d+)x\s*=\s*([^\)]+)\)\s*$/i);
   if (manualMatch) {
     const val = parseAngkaRupiah(manualMatch[3]);
@@ -91,7 +98,6 @@ function parseListItem(partText, tipe = 'tindakan') {
     };
   }
 
-  // Format lama: Nama (5x @ Rp 3.000)
   const unitMatch = clean.match(/^(.*?)\s*\((\d+)x\s*@\s*([^\)]+)\)\s*$/i);
   if (unitMatch) {
     const qty = Math.max(1, Number(unitMatch[2]) || 1);
@@ -171,60 +177,84 @@ function parseDiagnosaGabungan(rawDiagnosa, fallbackTotal, record = {}) {
   const medicines = [];
 
   const ttvParsed = {
-    sistolik: record.tekanan_darah_sistolik ? String(record.tekanan_darah_sistolik) : '',
-    diastolik: record.tekanan_darah_diastolik ? String(record.tekanan_darah_diastolik) : '',
-    tb: record.tinggi_badan ? String(record.tinggi_badan) : '',
-    bb: record.berat_badan ? String(record.berat_badan) : '',
+    sistolik:
+      record.tekanan_darah_sistolik !== null && record.tekanan_darah_sistolik !== undefined
+        ? String(record.tekanan_darah_sistolik)
+        : '',
+    diastolik:
+      record.tekanan_darah_diastolik !== null && record.tekanan_darah_diastolik !== undefined
+        ? String(record.tekanan_darah_diastolik)
+        : '',
+    tb:
+      record.tinggi_badan !== null && record.tinggi_badan !== undefined
+        ? String(record.tinggi_badan)
+        : '',
+    bb:
+      record.berat_badan !== null && record.berat_badan !== undefined
+        ? String(record.berat_badan)
+        : '',
+    suhu:
+      record.suhu_tubuh !== null && record.suhu_tubuh !== undefined
+        ? String(record.suhu_tubuh)
+        : '',
   };
 
   if (firstOpen !== -1 && lastClose > firstOpen) {
-    diagnosaInti = teks.slice(0, firstOpen).trim();
     const isiDalam = teks.slice(firstOpen + 1, lastClose).trim();
-    const segmenList = splitTopLevelPipe(isiDalam);
+    const isStructuredMeta =
+      /(?:^|\|\s*)(?:catatan|ttv\s*&\s*antropometri|tindakan|resep\s*obat)\s*:/i.test(isiDalam);
 
-    for (const segmen of segmenList) {
-      if (/^catatan\s*:/i.test(segmen)) {
-        if (!catatan) {
-          catatan = segmen.replace(/^catatan\s*:/i, '').trim();
-        }
-      } else if (/^ttv\s*&\s*antropometri\s*:/i.test(segmen)) {
-        const isiTtv = segmen.replace(/^ttv\s*&\s*antropometri\s*:/i, '').trim();
-        splitTopLevelComma(isiTtv).forEach((part) => {
-          const p = part.trim();
-          if (!ttvParsed.sistolik && !ttvParsed.diastolik && /^td\s*:/i.test(p)) {
-            const tdVal = p.replace(/^td\s*:/i, '').replace(/\s*mmhg$/i, '').trim();
-            const tdParts = tdVal.split('/');
-            if (tdParts[0] && tdParts[0].trim() !== '-') {
-              const sNum = parseAngkaPositif(tdParts[0]);
-              if (sNum) ttvParsed.sistolik = String(Math.round(sNum));
-            }
-            if (tdParts[1] && tdParts[1].trim() !== '-') {
-              const dNum = parseAngkaPositif(tdParts[1]);
-              if (dNum) ttvParsed.diastolik = String(Math.round(dNum));
-            }
-          } else if (!ttvParsed.tb && /^tb\s*:/i.test(p)) {
-            const tbNum = parseAngkaPositif(p.replace(/^tb\s*:/i, ''));
-            if (tbNum) ttvParsed.tb = String(tbNum);
-          } else if (!ttvParsed.bb && /^bb\s*:/i.test(p)) {
-            const bbNum = parseAngkaPositif(p.replace(/^bb\s*:/i, ''));
-            if (bbNum) ttvParsed.bb = String(bbNum);
+    if (isStructuredMeta) {
+      diagnosaInti = teks.slice(0, firstOpen).trim();
+      const segmenList = splitTopLevelPipe(isiDalam);
+
+      for (const segmen of segmenList) {
+        if (/^catatan\s*:/i.test(segmen)) {
+          if (!catatan) {
+            catatan = segmen.replace(/^catatan\s*:/i, '').trim();
           }
-        });
-      } else if (/^tindakan\s*:/i.test(segmen)) {
-        const isiTindakan = segmen.replace(/^tindakan\s*:/i, '').trim();
-        if (isiTindakan) {
-          splitTopLevelComma(isiTindakan).forEach((item) => {
-            const parsed = parseListItem(item, 'tindakan');
-            if (parsed.nama) treatments.push(parsed);
+        } else if (/^ttv\s*&\s*antropometri\s*:/i.test(segmen)) {
+          const isiTtv = segmen.replace(/^ttv\s*&\s*antropometri\s*:/i, '').trim();
+          splitTopLevelComma(isiTtv).forEach((part) => {
+            const p = part.trim();
+            if (!ttvParsed.sistolik && !ttvParsed.diastolik && /^td\s*:/i.test(p)) {
+              const tdVal = p.replace(/^td\s*:/i, '').replace(/\s*mmhg$/i, '').trim();
+              const tdParts = tdVal.split('/');
+              if (tdParts[0] && tdParts[0].trim() !== '-') {
+                const sNum = parseAngkaPositif(tdParts[0]);
+                if (sNum) ttvParsed.sistolik = String(Math.round(sNum));
+              }
+              if (tdParts[1] && tdParts[1].trim() !== '-') {
+                const dNum = parseAngkaPositif(tdParts[1]);
+                if (dNum) ttvParsed.diastolik = String(Math.round(dNum));
+              }
+            } else if (!ttvParsed.tb && /^tb\s*:/i.test(p)) {
+              const tbNum = parseAngkaPositif(p.replace(/^tb\s*:/i, ''));
+              if (tbNum) ttvParsed.tb = String(tbNum);
+            } else if (!ttvParsed.bb && /^bb\s*:/i.test(p)) {
+              const bbNum = parseAngkaPositif(p.replace(/^bb\s*:/i, ''));
+              if (bbNum) ttvParsed.bb = String(bbNum);
+            } else if (!ttvParsed.suhu && /^suhu\s*:/i.test(p)) {
+              const suhuNum = parseAngkaPositif(p.replace(/^suhu\s*:/i, ''), 30, 45);
+              if (suhuNum) ttvParsed.suhu = String(suhuNum);
+            }
           });
-        }
-      } else if (/^resep\s*obat\s*:/i.test(segmen)) {
-        const isiObat = segmen.replace(/^resep\s*obat\s*:/i, '').trim();
-        if (isiObat) {
-          splitTopLevelComma(isiObat).forEach((item) => {
-            const parsed = parseListItem(item, 'obat');
-            if (parsed.nama) medicines.push(parsed);
-          });
+        } else if (/^tindakan\s*:/i.test(segmen)) {
+          const isiTindakan = segmen.replace(/^tindakan\s*:/i, '').trim();
+          if (isiTindakan) {
+            splitTopLevelComma(isiTindakan).forEach((item) => {
+              const parsed = parseListItem(item, 'tindakan');
+              if (parsed.nama) treatments.push(parsed);
+            });
+          }
+        } else if (/^resep\s*obat\s*:/i.test(segmen)) {
+          const isiObat = segmen.replace(/^resep\s*obat\s*:/i, '').trim();
+          if (isiObat) {
+            splitTopLevelComma(isiObat).forEach((item) => {
+              const parsed = parseListItem(item, 'obat');
+              if (parsed.nama) medicines.push(parsed);
+            });
+          }
         }
       }
     }
@@ -238,34 +268,6 @@ function parseDiagnosaGabungan(rawDiagnosa, fallbackTotal, record = {}) {
     medicines,
     fallbackTotal: Number(fallbackTotal || 0),
   };
-}
-
-async function updateMedicalRecordSafe(recordId, payload) {
-  let currentPayload = { ...payload };
-
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    const { error } = await supabase
-      .from('medical_records')
-      .update(currentPayload)
-      .eq('id', recordId);
-
-    if (!error) {
-      return { error: null };
-    }
-
-    const match = error.message?.match(/Could not find the '([^']+)' column/);
-    if (match && match[1] && match[1] in currentPayload) {
-      const missingCol = match[1];
-      const nextPayload = { ...currentPayload };
-      delete nextPayload[missingCol];
-      currentPayload = nextPayload;
-      continue;
-    }
-
-    return { error };
-  }
-
-  return { error: { message: 'Gagal menyesuaikan kolom tabel medical_records.' } };
 }
 
 function ambilKeyTanggalRm(item) {
@@ -295,6 +297,8 @@ export default function DaftarRekamMedisPage() {
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
 
+  const fileInputEditRef = useRef(null);
+
   const [editingRecord, setEditingRecord] = useState(null);
   const [editForm, setEditForm] = useState({
     keluhan: '',
@@ -305,9 +309,21 @@ export default function DaftarRekamMedisPage() {
     tensi_diastolik: '',
     tinggi_badan: '',
     berat_badan: '',
+    suhu_tubuh: '',
   });
   const [editTreatments, setEditTreatments] = useState([]);
   const [editMedicines, setEditMedicines] = useState([]);
+
+  // State Foto Pemeriksaan di Modal Edit
+  const [loadingFotoEdit, setLoadingFotoEdit] = useState(false);
+  const [existingFotosEdit, setExistingFotosEdit] = useState([]);
+  const [deletedFotoIdsEdit, setDeletedFotoIdsEdit] = useState([]);
+  const [newFotoItemsEdit, setNewFotoItemsEdit] = useState([]);
+  const [isCompressingEdit, setIsCompressingEdit] = useState(false);
+  const [isDragOverEdit, setIsDragOverEdit] = useState(false);
+  const [fotoErrorEditMsg, setFotoErrorEditMsg] = useState('');
+  const [modalEditErrorMsg, setModalEditErrorMsg] = useState('');
+
   const [savingEdit, setSavingEdit] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
 
@@ -359,9 +375,21 @@ export default function DaftarRekamMedisPage() {
     ambilRekamMedis();
   }, []);
 
-  function bukaEdit(item) {
+  function bersihkanObjectUrlBaru(items) {
+    (items || []).forEach((item) => {
+      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+    });
+  }
+
+  async function bukaEdit(item) {
     setInfoMsg('');
     setErrorMsg('');
+    setModalEditErrorMsg('');
+    setFotoErrorEditMsg('');
+    bersihkanObjectUrlBaru(newFotoItemsEdit);
+    setNewFotoItemsEdit([]);
+    setDeletedFotoIdsEdit([]);
+    setExistingFotosEdit([]);
     setEditingRecord(item);
 
     const parsed = parseDiagnosaGabungan(item.diagnosa, item.total_biaya, item);
@@ -383,13 +411,42 @@ export default function DaftarRekamMedisPage() {
       tensi_diastolik: parsed.ttv.diastolik || '',
       tinggi_badan: parsed.ttv.tb || '',
       berat_badan: parsed.ttv.bb || '',
+      suhu_tubuh: parsed.ttv.suhu || '',
     });
     setEditTreatments(parsed.treatments);
     setEditMedicines(parsed.medicines);
+
+    // Ambil dokumentasi foto yang sudah tersimpan untuk pemeriksaan ini
+    setLoadingFotoEdit(true);
+    const { data: fotoRows, error: fotoErr } = await supabase
+      .from('pemeriksaan_foto')
+      .select('*')
+      .eq('pemeriksaan_id', item.id)
+      .order('id', { ascending: true });
+
+    if (!fotoErr && Array.isArray(fotoRows)) {
+      const mapped = fotoRows.map((f) => {
+        const { data: pubData } = supabase.storage
+          .from('pemeriksaan-foto')
+          .getPublicUrl(f.path_file);
+        return {
+          ...f,
+          publicUrl: pubData?.publicUrl || '',
+        };
+      });
+      setExistingFotosEdit(mapped);
+    }
+    setLoadingFotoEdit(false);
   }
 
   function tutupEdit() {
-    if (savingEdit) return;
+    if (savingEdit || isCompressingEdit) return;
+    bersihkanObjectUrlBaru(newFotoItemsEdit);
+    setNewFotoItemsEdit([]);
+    setDeletedFotoIdsEdit([]);
+    setExistingFotosEdit([]);
+    setModalEditErrorMsg('');
+    setFotoErrorEditMsg('');
     setEditingRecord(null);
   }
 
@@ -397,6 +454,69 @@ export default function DaftarRekamMedisPage() {
     const hasil = bersihkanInputAngka(raw, options);
     if (hasil === null) return;
     setEditForm((prev) => ({ ...prev, [field]: hasil }));
+  }
+
+  const totalFotoAktifEdit = existingFotosEdit.length + newFotoItemsEdit.length;
+
+  async function prosesFileFotoEdit(fileList) {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+
+    setFotoErrorEditMsg('');
+
+    const sisaSlot = MAX_PHOTOS_PER_EXAM - totalFotoAktifEdit;
+    if (sisaSlot <= 0) {
+      setFotoErrorEditMsg(`Maksimal ${MAX_PHOTOS_PER_EXAM} foto untuk setiap pemeriksaan.`);
+      return;
+    }
+
+    const filesToProcess = files.slice(0, sisaSlot);
+    if (files.length > sisaSlot) {
+      setFotoErrorEditMsg(
+        `Hanya ${sisaSlot} foto pertama yang diproses karena batas maksimal ${MAX_PHOTOS_PER_EXAM} foto.`
+      );
+    }
+
+    setIsCompressingEdit(true);
+    const hasilKompres = [];
+    const pesanErrorList = [];
+
+    for (const rawFile of filesToProcess) {
+      try {
+        const compressed = await kompresFotoPemeriksaan(rawFile);
+        hasilKompres.push({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          ...compressed,
+        });
+      } catch (err) {
+        pesanErrorList.push(err?.message || `Gagal memproses ${rawFile.name}`);
+      }
+    }
+
+    if (hasilKompres.length > 0) {
+      setNewFotoItemsEdit((prev) => [...prev, ...hasilKompres]);
+    }
+    if (pesanErrorList.length > 0) {
+      setFotoErrorEditMsg(pesanErrorList.join(' '));
+    }
+
+    setIsCompressingEdit(false);
+    if (fileInputEditRef.current) fileInputEditRef.current.value = '';
+  }
+
+  function tandaiHapusFotoLamaEdit(fotoId) {
+    setFotoErrorEditMsg('');
+    setExistingFotosEdit((prev) => prev.filter((item) => item.id !== fotoId));
+    setDeletedFotoIdsEdit((prev) => [...prev, fotoId]);
+  }
+
+  function hapusFotoBaruEdit(id) {
+    setFotoErrorEditMsg('');
+    setNewFotoItemsEdit((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((item) => item.id !== id);
+    });
   }
 
   function tambahTindakanEdit() {
@@ -465,21 +585,43 @@ export default function DaftarRekamMedisPage() {
     e.preventDefault();
     if (!editingRecord) return;
 
-    setSavingEdit(true);
+    setModalEditErrorMsg('');
     setErrorMsg('');
+
+    if (isCompressingEdit) {
+      setModalEditErrorMsg('Harap tunggu hingga proses kompresi foto selesai.');
+      return;
+    }
+
+    // Validasi Suhu Tubuh (opsional, rentang 30.0 - 45.0 °C)
+    const suhuTrimmed = String(editForm.suhu_tubuh ?? '').trim();
+    let suhuVal = null;
+    if (suhuTrimmed && suhuTrimmed !== '-') {
+      suhuVal = parseAngkaPositif(suhuTrimmed, 30, 45);
+      if (suhuVal === null) {
+        setModalEditErrorMsg(
+          'Suhu tubuh tidak valid. Masukkan angka antara 30.0 hingga 45.0 °C (contoh: 36.5).'
+        );
+        return;
+      }
+      suhuVal = Number(suhuVal.toFixed(1));
+    }
+
+    setSavingEdit(true);
 
     const validTreatments = editTreatments.filter((t) => String(t.nama || '').trim() !== '');
     const validMedicines = editMedicines.filter((m) => String(m.nama || '').trim() !== '');
 
-    const sisVal = parseAngkaPositif(editForm.tensi_sistolik);
-    const diaVal = parseAngkaPositif(editForm.tensi_diastolik);
-    const tbVal = parseAngkaPositif(editForm.tinggi_badan);
-    const bbVal = parseAngkaPositif(editForm.berat_badan);
+    const sisVal = parseAngkaPositif(editForm.tensi_sistolik, 1, 400);
+    const diaVal = parseAngkaPositif(editForm.tensi_diastolik, 1, 300);
+    const tbVal = parseAngkaPositif(editForm.tinggi_badan, 1, 300);
+    const bbVal = parseAngkaPositif(editForm.berat_badan, 1, 500);
 
     const ringkasanTtv = [
       sisVal || diaVal ? `TD: ${tekananDarahEditTampil}` : null,
       tbVal ? `TB: ${tbVal} cm` : null,
       bbVal ? `BB: ${bbVal} kg` : null,
+      suhuVal !== null ? `Suhu: ${suhuVal} °C` : null,
     ]
       .filter(Boolean)
       .join(', ');
@@ -524,29 +666,66 @@ export default function DaftarRekamMedisPage() {
       ? `${diagnosaInti} (${infoTambahan})`
       : diagnosaInti;
 
-    const payload = {
-      keluhan: normalisasiTeksOpsional(editForm.keluhan) || '-',
-      diagnosa: diagnosaFinal,
-      total_biaya: grandTotalEdit,
-      tekanan_darah_sistolik: sisVal ? Math.round(sisVal) : null,
-      tekanan_darah_diastolik: diaVal ? Math.round(diaVal) : null,
-      tinggi_badan: tbVal,
-      berat_badan: bbVal,
-      catatan_dokter: normalisasiTeksOpsional(editForm.catatan),
-    };
+    try {
+      const formData = new FormData();
+      if (editingRecord.patient_id) {
+        formData.append('patient_id', String(editingRecord.patient_id));
+      }
+      if (editingRecord.tgl_periksa) {
+        formData.append('tgl_periksa', String(editingRecord.tgl_periksa).slice(0, 10));
+      }
+      formData.append('keluhan', normalisasiTeksOpsional(editForm.keluhan) || '-');
+      formData.append('diagnosa', diagnosaFinal);
+      formData.append('total_biaya', String(grandTotalEdit));
 
-    const { error } = await updateMedicalRecordSafe(editingRecord.id, payload);
+      if (sisVal !== null) formData.append('tekanan_darah_sistolik', String(sisVal));
+      if (diaVal !== null) formData.append('tekanan_darah_diastolik', String(diaVal));
+      if (tbVal !== null) formData.append('tinggi_badan', String(tbVal));
+      if (bbVal !== null) formData.append('berat_badan', String(bbVal));
+      if (suhuVal !== null) formData.append('suhu_tubuh', String(suhuVal));
 
-    setSavingEdit(false);
+      const catatanBersih = normalisasiTeksOpsional(editForm.catatan);
+      if (catatanBersih) formData.append('catatan_dokter', catatanBersih);
 
-    if (error) {
-      setErrorMsg(`Gagal memperbarui rekam medis: ${error.message}`);
-      return;
+      if (deletedFotoIdsEdit.length > 0) {
+        formData.append('deleted_foto_ids', JSON.stringify(deletedFotoIdsEdit));
+      }
+
+      newFotoItemsEdit.forEach((item) => {
+        formData.append('fotos', item.file, item.namaFile);
+      });
+
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+
+      const response = await fetch(`/api/rekam-medis/${editingRecord.id}`, {
+        method: 'PUT',
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+        body: formData,
+      });
+
+      const result = await response.json();
+
+      setSavingEdit(false);
+
+      if (!response.ok) {
+        setModalEditErrorMsg(result?.error || 'Gagal memperbarui rekam medis.');
+        return;
+      }
+
+      bersihkanObjectUrlBaru(newFotoItemsEdit);
+      setNewFotoItemsEdit([]);
+      setDeletedFotoIdsEdit([]);
+      setExistingFotosEdit([]);
+      setEditingRecord(null);
+      setInfoMsg('Data rekam medis berhasil diperbarui.');
+      await ambilRekamMedis();
+    } catch (err) {
+      setSavingEdit(false);
+      setModalEditErrorMsg(
+        err?.message || 'Terjadi kesalahan jaringan saat memperbarui rekam medis.'
+      );
     }
-
-    setEditingRecord(null);
-    setInfoMsg('Data rekam medis berhasil diperbarui.');
-    await ambilRekamMedis();
   }
 
   async function handleHapus(item) {
@@ -559,6 +738,20 @@ export default function DaftarRekamMedisPage() {
     setDeletingId(item.id);
     setErrorMsg('');
     setInfoMsg('');
+
+    // Hapus file foto di Supabase Storage terlebih dahulu jika ada
+    const { data: fotoList } = await supabase
+      .from('pemeriksaan_foto')
+      .select('path_file')
+      .eq('pemeriksaan_id', item.id);
+
+    if (Array.isArray(fotoList) && fotoList.length > 0) {
+      const paths = fotoList.map((f) => f.path_file).filter(Boolean);
+      if (paths.length > 0) {
+        await supabase.storage.from('pemeriksaan-foto').remove(paths);
+      }
+      await supabase.from('pemeriksaan_foto').delete().eq('pemeriksaan_id', item.id);
+    }
 
     const { error } = await supabase
       .from('medical_records')
@@ -795,6 +988,13 @@ export default function DaftarRekamMedisPage() {
               Edit Rekam Medis — {editingRecord.patient?.nama || 'Pasien'}
             </h2>
 
+            {modalEditErrorMsg && (
+              <div className="alert-error" role="alert" style={{ marginBottom: 14 }}>
+                <i className="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+                <span>{modalEditErrorMsg}</span>
+              </div>
+            )}
+
             <form onSubmit={simpanEdit} noValidate>
               <div className="pasien-modal-grid">
                 <div className="pasien-modal-field">
@@ -802,6 +1002,7 @@ export default function DaftarRekamMedisPage() {
                   <textarea
                     id="edit-rm-keluhan"
                     rows={2}
+                    placeholder="Contoh: Demam sejak 2 hari lalu, pusing, batuk kering... (opsional)"
                     value={editForm.keluhan}
                     onChange={(e) =>
                       setEditForm((prev) => ({ ...prev, keluhan: e.target.value }))
@@ -810,6 +1011,7 @@ export default function DaftarRekamMedisPage() {
                 </div>
               </div>
 
+              {/* Tanda-Tanda Vital dan Antropometri (termasuk Suhu Tubuh) */}
               <div className="rm-edit-section">
                 <div className="rm-edit-section-head">
                   <div>
@@ -817,7 +1019,7 @@ export default function DaftarRekamMedisPage() {
                   </div>
                 </div>
 
-                <div className="ttv-grid">
+                <div className="ttv-grid ttv-grid-4">
                   <div className="form-group ttv-td-group">
                     <label htmlFor="edit-rm-tensi-sistolik">Tekanan Darah (mmHg)</label>
                     <div className="td-pair-wrap">
@@ -829,7 +1031,7 @@ export default function DaftarRekamMedisPage() {
                         aria-label="Tekanan Darah Sistolik (mmHg)"
                         value={editForm.tensi_sistolik}
                         onChange={(e) =>
-                          ubahAngkaEdit('tensi_sistolik', e.target.value, { min: 40, max: 300 })
+                          ubahAngkaEdit('tensi_sistolik', e.target.value, { maxLength: 3 })
                         }
                       />
                       <span className="td-slash" aria-hidden="true">/</span>
@@ -841,7 +1043,7 @@ export default function DaftarRekamMedisPage() {
                         aria-label="Tekanan Darah Diastolik (mmHg)"
                         value={editForm.tensi_diastolik}
                         onChange={(e) =>
-                          ubahAngkaEdit('tensi_diastolik', e.target.value, { min: 20, max: 200 })
+                          ubahAngkaEdit('tensi_diastolik', e.target.value, { maxLength: 3 })
                         }
                       />
                       <span className="td-unit">mmHg</span>
@@ -855,12 +1057,11 @@ export default function DaftarRekamMedisPage() {
                       id="edit-rm-tb"
                       type="text"
                       inputMode="decimal"
-                      placeholder="165"
+                      placeholder="Contoh: 165"
                       value={editForm.tinggi_badan}
                       onChange={(e) =>
                         ubahAngkaEdit('tinggi_badan', e.target.value, {
-                          min: 30,
-                          max: 260,
+                          maxLength: 5,
                           allowDecimal: true,
                         })
                       }
@@ -873,18 +1074,206 @@ export default function DaftarRekamMedisPage() {
                       id="edit-rm-bb"
                       type="text"
                       inputMode="decimal"
-                      placeholder="60"
+                      placeholder="Contoh: 60"
                       value={editForm.berat_badan}
                       onChange={(e) =>
                         ubahAngkaEdit('berat_badan', e.target.value, {
-                          min: 1,
-                          max: 400,
+                          maxLength: 5,
                           allowDecimal: true,
                         })
                       }
                     />
                   </div>
+
+                  <div className="form-group">
+                    <label htmlFor="edit-rm-suhu">Suhu Tubuh (°C)</label>
+                    <div className="input-unit-wrap">
+                      <input
+                        id="edit-rm-suhu"
+                        type="text"
+                        inputMode="decimal"
+                        placeholder="Contoh: 36.5"
+                        value={editForm.suhu_tubuh}
+                        onChange={(e) =>
+                          ubahAngkaEdit('suhu_tubuh', e.target.value, {
+                            maxLength: 4,
+                            allowDecimal: true,
+                          })
+                        }
+                      />
+                      <span className="input-unit-badge" aria-hidden="true">°C</span>
+                    </div>
+                  </div>
                 </div>
+              </div>
+
+              {/* Dokumentasi Foto Pemeriksaan */}
+              <div className="rm-edit-section">
+                <div className="rm-edit-section-head">
+                  <div>
+                    <h3>Dokumentasi Foto Pemeriksaan</h3>
+                    <p className="rm-muted" style={{ marginTop: 2 }}>
+                      Opsional • Maksimal {MAX_PHOTOS_PER_EXAM} foto total (JPG, JPEG, PNG, WEBP, maks. 10 MB/foto)
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-outline rm-btn-sm"
+                    disabled={
+                      loadingFotoEdit ||
+                      isCompressingEdit ||
+                      totalFotoAktifEdit >= MAX_PHOTOS_PER_EXAM
+                    }
+                    onClick={() => fileInputEditRef.current?.click()}
+                  >
+                    <i className="fa-solid fa-camera" aria-hidden="true"></i>
+                    <span>Pilih Foto</span>
+                  </button>
+                </div>
+
+                <input
+                  ref={fileInputEditRef}
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                  multiple
+                  style={{ display: 'none' }}
+                  onChange={(e) => prosesFileFotoEdit(e.target.files)}
+                />
+
+                {loadingFotoEdit ? (
+                  <p className="rm-muted">Memuat dokumentasi foto tersimpan...</p>
+                ) : (
+                  <>
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      className={`foto-dropzone ${isDragOverEdit ? 'is-dragover' : ''} ${
+                        totalFotoAktifEdit >= MAX_PHOTOS_PER_EXAM ? 'is-disabled' : ''
+                      }`}
+                      onClick={() => {
+                        if (!isCompressingEdit && totalFotoAktifEdit < MAX_PHOTOS_PER_EXAM) {
+                          fileInputEditRef.current?.click();
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (
+                          (e.key === 'Enter' || e.key === ' ') &&
+                          !isCompressingEdit &&
+                          totalFotoAktifEdit < MAX_PHOTOS_PER_EXAM
+                        ) {
+                          e.preventDefault();
+                          fileInputEditRef.current?.click();
+                        }
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (totalFotoAktifEdit < MAX_PHOTOS_PER_EXAM) setIsDragOverEdit(true);
+                      }}
+                      onDragLeave={() => setIsDragOverEdit(false)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setIsDragOverEdit(false);
+                        if (totalFotoAktifEdit < MAX_PHOTOS_PER_EXAM) {
+                          prosesFileFotoEdit(e.dataTransfer.files);
+                        }
+                      }}
+                    >
+                      <div className="foto-dropzone-icon">
+                        <i className="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
+                      </div>
+                      <p className="foto-dropzone-title">
+                        Seret &amp; lepaskan foto di sini, atau klik untuk menambah foto
+                      </p>
+                      <p className="foto-dropzone-desc">
+                        Total terpasang {totalFotoAktifEdit} dari {MAX_PHOTOS_PER_EXAM} foto
+                      </p>
+
+                      {isCompressingEdit && (
+                        <div className="foto-compress-status" role="status">
+                          <i className="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
+                          <span>Mengompres foto secara otomatis...</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {fotoErrorEditMsg && (
+                      <div className="alert-error" role="alert" style={{ marginTop: 10 }}>
+                        <i className="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+                        <span>{fotoErrorEditMsg}</span>
+                      </div>
+                    )}
+
+                    {(existingFotosEdit.length > 0 || newFotoItemsEdit.length > 0) && (
+                      <div className="foto-preview-grid">
+                        {/* Foto yang sudah tersimpan di database */}
+                        {existingFotosEdit.map((foto) => (
+                          <div key={`existing-${foto.id}`} className="foto-preview-card">
+                            <div className="foto-preview-thumb-wrap">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={foto.publicUrl}
+                                alt={foto.nama_file}
+                                className="foto-preview-thumb"
+                              />
+                              <button
+                                type="button"
+                                className="foto-preview-remove"
+                                onClick={() => tandaiHapusFotoLamaEdit(foto.id)}
+                                title="Hapus foto tersimpan"
+                                aria-label={`Hapus foto ${foto.nama_file}`}
+                              >
+                                <i className="fa-solid fa-trash" aria-hidden="true"></i>
+                              </button>
+                            </div>
+                            <div className="foto-preview-meta">
+                              <span className="foto-preview-name" title={foto.nama_file}>
+                                {foto.nama_file}
+                              </span>
+                              <span className="foto-preview-size">
+                                Tersimpan • <strong>{formatUkuranFile(foto.ukuran_file)}</strong>
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+
+                        {/* Foto baru yang baru saja dipilih & dikompres */}
+                        {newFotoItemsEdit.map((item) => (
+                          <div key={`new-${item.id}`} className="foto-preview-card">
+                            <div className="foto-preview-thumb-wrap">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={item.previewUrl}
+                                alt={item.namaFile}
+                                className="foto-preview-thumb"
+                              />
+                              <button
+                                type="button"
+                                className="foto-preview-remove"
+                                onClick={() => hapusFotoBaruEdit(item.id)}
+                                title="Batal unggah foto ini"
+                                aria-label={`Hapus foto ${item.namaFile}`}
+                              >
+                                <i className="fa-solid fa-trash" aria-hidden="true"></i>
+                              </button>
+                            </div>
+                            <div className="foto-preview-meta">
+                              <span className="foto-preview-name" title={item.namaFile}>
+                                {item.namaFile}
+                              </span>
+                              <span className="foto-preview-size">
+                                {formatUkuranFile(item.ukuranAsli)} →{' '}
+                                <strong>{formatUkuranFile(item.ukuranKompres)}</strong>
+                              </span>
+                              <span className="foto-preview-badge">
+                                <i className="fa-solid fa-check" aria-hidden="true"></i> Baru (Terkompres)
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
 
               <div className="pasien-modal-grid">
@@ -893,6 +1282,7 @@ export default function DaftarRekamMedisPage() {
                   <input
                     id="edit-rm-diagnosa"
                     type="text"
+                    placeholder="Contoh: ISPA Akut / Observasi Febris (opsional)"
                     value={editForm.diagnosa}
                     onChange={(e) =>
                       setEditForm((prev) => ({ ...prev, diagnosa: e.target.value }))
@@ -907,6 +1297,7 @@ export default function DaftarRekamMedisPage() {
                   <textarea
                     id="edit-rm-catatan"
                     rows={2}
+                    placeholder="Anjuran istirahat, aturan minum obat, kontrol ulang... (opsional)"
                     value={editForm.catatan}
                     onChange={(e) =>
                       setEditForm((prev) => ({ ...prev, catatan: e.target.value }))
@@ -1059,13 +1450,23 @@ export default function DaftarRekamMedisPage() {
                 <button
                   type="button"
                   onClick={tutupEdit}
-                  disabled={savingEdit}
+                  disabled={savingEdit || isCompressingEdit}
                   className="btn-outline"
                 >
                   Batal
                 </button>
-                <button type="submit" disabled={savingEdit} className="btn-solid">
-                  <span>{savingEdit ? 'Menyimpan...' : 'Simpan Perubahan'}</span>
+                <button
+                  type="submit"
+                  disabled={savingEdit || isCompressingEdit}
+                  className="btn-solid"
+                >
+                  <span>
+                    {savingEdit
+                      ? 'Menyimpan...'
+                      : isCompressingEdit
+                      ? 'Mengompres Foto...'
+                      : 'Simpan Perubahan'}
+                  </span>
                 </button>
               </div>
             </form>
