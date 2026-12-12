@@ -31,18 +31,58 @@ function parseAngkaRupiah(str) {
 
 function parseListItem(partText) {
   const clean = String(partText || '').trim();
-  const match = clean.match(/^(.*?)\s*\((\d+)x\s*@\s*([^\)]+)\)\s*$/i);
-  if (match) {
+
+  // Format lengkap: Nama (10x @ Rp 5.000 = Rp 50.000) atau (10x @ Rp0 = Rp42.000)
+  const fullMatch = clean.match(
+    /^(.*?)\s*\((\d+)x\s*@\s*(Rp\s*[\d.,]+)\s*=\s*(Rp\s*[\d.,]+)\)\s*$/i
+  );
+  if (fullMatch) {
+    const jumlah = Math.max(1, Number(fullMatch[2]) || 1);
+    const harga = parseAngkaRupiah(fullMatch[3]);
+    const subtotal = parseAngkaRupiah(fullMatch[4]);
     return {
-      nama: match[1].trim(),
-      jumlah: Math.max(1, Number(match[2]) || 1),
-      harga: parseAngkaRupiah(match[3]),
+      nama: fullMatch[1].trim(),
+      jumlah,
+      harga,
+      subtotal,
     };
   }
+
+  // Format manual tanpa harga satuan: Nama (10x = Rp 42.000)
+  const manualMatch = clean.match(
+    /^(.*?)\s*\((\d+)x\s*=\s*(Rp\s*[\d.,]+)\)\s*$/i
+  );
+  if (manualMatch) {
+    const jumlah = Math.max(1, Number(manualMatch[2]) || 1);
+    const subtotal = parseAngkaRupiah(manualMatch[3]);
+    return {
+      nama: manualMatch[1].trim(),
+      jumlah,
+      harga: 0,
+      subtotal,
+    };
+  }
+
+  // Format lama: Nama (1x @ Rp 50.000)
+  const unitMatch = clean.match(
+    /^(.*?)\s*\((\d+)x\s*@\s*(Rp\s*[\d.,]+)\)\s*$/i
+  );
+  if (unitMatch) {
+    const jumlah = Math.max(1, Number(unitMatch[2]) || 1);
+    const harga = parseAngkaRupiah(unitMatch[3]);
+    return {
+      nama: unitMatch[1].trim(),
+      jumlah,
+      harga,
+      subtotal: jumlah * harga,
+    };
+  }
+
   return {
     nama: clean,
     jumlah: 1,
     harga: 0,
+    subtotal: 0,
   };
 }
 
@@ -104,43 +144,44 @@ function ekstrakRincianRekamMedis(record) {
   const medicines = [];
 
   if (firstOpen !== -1 && lastClose > firstOpen) {
-    diagnosaInti = teks.slice(0, firstOpen).trim() || '-';
     const isiDalam = teks.slice(firstOpen + 1, lastClose).trim();
-    const segmenList = splitTopLevelPipe(isiDalam);
+    const isStructuredMeta =
+      /(?:^|\|\s*)(?:catatan|ttv\s*&\s*antropometri|tindakan|resep\s*obat|diagnosa\s*tambahan)\s*:/i.test(
+        isiDalam
+      );
 
-    for (const segmen of segmenList) {
-      if (/^tindakan\s*:/i.test(segmen)) {
-        const isiTindakan = segmen.replace(/^tindakan\s*:/i, '').trim();
-        if (isiTindakan) {
-          splitTopLevelComma(isiTindakan).forEach((item) => {
-            const parsed = parseListItem(item);
-            if (parsed.nama) {
-              treatments.push({
-                ...parsed,
-                subtotal: parsed.jumlah * parsed.harga,
-              });
-            }
-          });
-        }
-      } else if (/^resep\s*obat\s*:/i.test(segmen)) {
-        const isiObat = segmen.replace(/^resep\s*obat\s*:/i, '').trim();
-        if (isiObat) {
-          splitTopLevelComma(isiObat).forEach((item) => {
-            const parsed = parseListItem(item);
-            if (parsed.nama) {
-              medicines.push({
-                ...parsed,
-                subtotal: parsed.jumlah * parsed.harga,
-              });
-            }
-          });
+    if (isStructuredMeta) {
+      diagnosaInti = teks.slice(0, firstOpen).trim() || '-';
+      const segmenList = splitTopLevelPipe(isiDalam);
+
+      for (const segmen of segmenList) {
+        if (/^tindakan\s*:/i.test(segmen)) {
+          const isiTindakan = segmen.replace(/^tindakan\s*:/i, '').trim();
+          if (isiTindakan) {
+            splitTopLevelComma(isiTindakan).forEach((item) => {
+              const parsed = parseListItem(item);
+              if (parsed.nama) {
+                treatments.push(parsed);
+              }
+            });
+          }
+        } else if (/^resep\s*obat\s*:/i.test(segmen)) {
+          const isiObat = segmen.replace(/^resep\s*obat\s*:/i, '').trim();
+          if (isiObat) {
+            splitTopLevelComma(isiObat).forEach((item) => {
+              const parsed = parseListItem(item);
+              if (parsed.nama) {
+                medicines.push(parsed);
+              }
+            });
+          }
         }
       }
     }
   }
 
-  const totalTindakan = treatments.reduce((s, t) => s + t.subtotal, 0);
-  const totalObat = medicines.reduce((s, m) => s + m.subtotal, 0);
+  const totalTindakan = treatments.reduce((s, t) => s + Number(t.subtotal || 0), 0);
+  const totalObat = medicines.reduce((s, m) => s + Number(m.subtotal || 0), 0);
   const totalBiaya = Number(record?.total_biaya || 0);
   const biayaLain =
     treatments.length === 0 && medicines.length === 0
@@ -159,14 +200,14 @@ function ekstrakRincianRekamMedis(record) {
 }
 
 function ambilKeyTanggal(item) {
-  const raw = item?.tgl_periksa || item?.tanggal || item?.created_at || '';
+  const raw = item?.created_at || item?.tgl_periksa || item?.tanggal || '';
   if (!raw) return '';
   const str = String(raw).trim();
-  if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
-    return str.slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    return str;
   }
   const parsed = new Date(str);
-  if (Number.isNaN(parsed.getTime())) return '';
+  if (Number.isNaN(parsed.getTime())) return str.slice(0, 10);
   const y = parsed.getFullYear();
   const m = String(parsed.getMonth() + 1).padStart(2, '0');
   const d = String(parsed.getDate()).padStart(2, '0');
@@ -401,7 +442,7 @@ export default function LaporanPage() {
 
       lines.push(
         [
-          r.tglKey || formatTanggal(r.tgl_periksa || r.created_at),
+          r.tglKey || formatTanggal(r.created_at || r.tgl_periksa),
           r.patient?.no_rm || '-',
           r.patient?.nama || '-',
           r.rincian.diagnosaInti || '-',
@@ -708,7 +749,7 @@ export default function LaporanPage() {
                 recordsTersaring.map((r) => (
                   <tr key={r.id}>
                     <td className="lap-mono">
-                      {formatTanggal(r.tgl_periksa || r.tanggal || r.created_at)}
+                      {formatTanggal(r.created_at || r.tgl_periksa || r.tanggal)}
                     </td>
                     <td className="lap-mono">{r.patient?.no_rm || '-'}</td>
                     <td className="lap-strong">{r.patient?.nama || '-'}</td>
